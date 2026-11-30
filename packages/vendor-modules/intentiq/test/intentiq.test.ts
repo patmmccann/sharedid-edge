@@ -392,6 +392,20 @@ describe('the intentiq module', () => {
     });
   });
 
+  it('keeps the 10-minute back-off even with cacheSeconds under 10 minutes', async () => {
+    const response = await call(handler(iiqStub(() => new Response('oops', { status: 503 })).send, { cacheSeconds: 300 }));
+    const set = cacheSetCookie(response)?.value ?? expect.unreachable();
+    expect(readCache(set, NOW_S, 300)).toEqual({ r: NOW_S + IIQ_RETRY_SECONDS, k: 'error' });
+    const stub = iiqStub();
+    await call(handler(stub.send, { cacheSeconds: 300 }), '/_sid/v1', { Cookie: `${IIQ_COOKIE}=${set}` });
+    expect(stub.sent).toHaveLength(0);
+  });
+
+  it('deletes the cache on a denial even without the partner token', async () => {
+    const response = await call(handler(iiqStub().send, {}, {}, {}), '/_sid/v1', { 'Sec-GPC': '1', Cookie: cookieFor({ r: NOW_S + 60, k: 'none' }) });
+    expect(cacheSetCookie(response)?.attributes.get('max-age')).toBe('0');
+  });
+
   it('is an error without the partner token, and still deletes the cache on /optout', async () => {
     const response = await call(handler(iiqStub().send, {}, {}, {}));
     expect((await response.json() as PayloadV1).ext.modules['intentiq']?.status).toBe('error');

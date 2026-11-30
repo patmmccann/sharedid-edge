@@ -195,7 +195,8 @@ export function cacheCookieValue(cache: IntentiqCache): string {
 
 /**
  * The cache in a cookie, checked like an answer from IntentIQ (the browser can change it), or undefined when it isn't
- * valid, is too far in the future for `cacheSeconds`, or expired 7 days or more ago.
+ * valid, is further ahead than the module ever writes (`cacheSeconds`, or the 10-minute back-off when that's longer,
+ * plus a minute), or expired 7 days or more ago.
  */
 export function readCache(value: string, now: number, cacheSeconds: number = IIQ_MAX_CACHE_SECONDS): IntentiqCache | undefined {
   if (value.length > IIQ_MAX_COOKIE_VALUE) return undefined;
@@ -207,7 +208,7 @@ export function readCache(value: string, now: number, cacheSeconds: number = IIQ
   }
   if (!isRecord(parsed)) return undefined;
   const { r, k, e } = parsed;
-  if (typeof r !== 'number' || !Number.isInteger(r) || r > now + cacheSeconds + 60 || now - r >= IIQ_KEEP_SECONDS || !KINDS.has(k)) return undefined;
+  if (typeof r !== 'number' || !Number.isInteger(r) || r > now + Math.max(cacheSeconds, IIQ_RETRY_SECONDS) + 60 || now - r >= IIQ_KEEP_SECONDS || !KINDS.has(k)) return undefined;
   const kind = k as IntentiqCache['k'];
   const eids = (kind === 'id' || kind === 'error') && Array.isArray(e) ? eidsFrom(e as readonly unknown[]) : [];
   if (kind === 'id' && eids.length === 0) return undefined;
@@ -328,11 +329,12 @@ const withCookie = (result: ModuleResult, cookie: ModuleCookie | undefined): Mod
 
 async function run(context: ModuleContext): Promise<ModuleResult | undefined> {
   const settings = intentiqModuleConfig(context.config);
-  const partner = intentiqPartner(context.secrets);
   const { cookies, consent } = context;
   const raw = cookies.get(IIQ_COOKIE);
-  // Opt-out, GPC, COPPA, denied consent, a US opt-out, GDPR without a TC string: no request, no ID, and the cache is deleted.
+  // Opt-out, GPC, COPPA, denied consent, a US opt-out, GDPR without a TC string: no request, no ID, and the cache is
+  // deleted, before anything else can fail (a missing partner token, say), so a denial always deletes it.
   if (intentiqDenial(context) !== undefined) return raw === undefined ? undefined : { cookies: [cacheCookie(settings, '', 0)] };
+  const partner = intentiqPartner(context.secrets);
 
   const now = Math.floor(Date.now() / 1000);
   const cache = raw === undefined ? undefined : readCache(raw, now, settings.cacheSeconds);
