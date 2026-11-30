@@ -108,6 +108,7 @@
     ['recovery', 'The HttpOnly recovery copy'],
     ['modules', 'Edge modules: visitor IP and location'],
     ['id5', 'ID5 ID (server-to-server)'],
+    ['intentiq', 'IntentIQ ID (server-to-server)'],
     ['reflect', 'Unified ID (pbjs-unifiedid), kept by the reflect module'],
     ['clickid', 'An ad click ID kept by the clickid module'],
     ['device', 'Device data (the ua module)'],
@@ -283,6 +284,7 @@
       }
       modules(answer.body);
       id5(answer.body, answer.denied);
+      intentiq(answer.body, answer.denied);
       deviceCheck(answer.body);
       botCheck(answer.body);
       encryptedIpCheck(answer.body);
@@ -292,6 +294,7 @@
       report('worker', 'fail', 'The worker didn\u2019t answer', ['GET ' + SID + '/v1 failed: ' + String(error)]);
       report('modules', 'info', 'Edge modules: no answer', []);
       report('id5', 'info', 'ID5 ID (server-to-server): no answer', []);
+      report('intentiq', 'info', 'IntentIQ ID (server-to-server): no answer', []);
       report('device', 'info', 'Device data: no answer', []);
       report('bot', 'info', 'Bot verdict: no answer', []);
       report('eip', 'info', 'Encrypted IP address: no answer', []);
@@ -346,6 +349,37 @@
       report('id5', 'fail', 'No ID5 ID came back', [
         'The ', code('id5'), ' module runs here and consent allows it, but ', code(SID + '/v1'), ' has no ', code('id5-sync.com'),
         ' EID. Module status: ', code(report_.status), '.'
+      ]);
+    }
+  }
+
+  /**
+   * The intentiq module's row (packages/vendor-modules/intentiq): grey when the deployment doesn't run it, this page
+   * view's consent rules it out, or IntentIQ had no ID for this visitor (its answer can legitimately be empty); green with
+   * the intentiq.com EID the worker fetched server-to-server; red only when the module failed (an error or a timeout).
+   */
+  function intentiq(body, denied) {
+    var report_ = ((body.ext && body.ext.modules) || {}).intentiq;
+    var eid = (body.eids || []).filter(function (e) { return e.source === 'intentiq.com'; })[0];
+    if (!report_) {
+      report('intentiq', 'info', 'IntentIQ ID (server-to-server): not on this deployment', ['This deployment doesn’t run the ', code('intentiq'), ' module.']);
+    } else if (eid) {
+      report('intentiq', 'pass', 'The edge fetched an IntentIQ ID', [
+        'The worker asked IntentIQ for this visitor’s IDs, server to server, with the SharedID as a first-party ID, and returned them in ',
+        code(SID + '/v1'), '’s ', code('eids'), ' (cached in the HttpOnly ', code('sid_intentiq'), ' cookie):', json(eid)
+      ]);
+    } else if (denied || report_.status === 'skipped' || report_.forwards === false) {
+      report('intentiq', 'info', 'IntentIQ ID (server-to-server): not asked', [
+        'This page view’s consent rules it out (', code(denied || report_.reason || 'forwards: false'), '), so nothing is sent to IntentIQ.'
+      ]);
+    } else if (report_.status === 'error' || report_.status === 'timeout') {
+      report('intentiq', 'fail', 'The intentiq module failed', [
+        'The ', code('intentiq'), ' module runs here and consent allows it, but it reported ', code(report_.status), '.'
+      ]);
+    } else {
+      report('intentiq', 'info', 'IntentIQ ID (server-to-server): none for this visitor', [
+        'The ', code('intentiq'), ' module runs here and consent allows it, but ', code(SID + '/v1'), ' has no ', code('intentiq.com'),
+        ' EID: IntentIQ had no ID for this visitor, opted them out, or hasn’t answered yet (the next page view asks again).'
       ]);
     }
   }
@@ -644,7 +678,7 @@
         var why = optedOut ? 'You opted out (_pubcid_optout), so Prebid.js stores no ID.'
           : consent === 'denied' ? 'This page view denies consent (?consent=denied), so Prebid.js stores no ID.' : '';
         report('sync', why ? 'info' : 'fail', 'Prebid.js didn\u2019t call ' + SID + '/sync', [why || 'No pixelUrl request within 15 seconds.']);
-        ['cookie', 'same-id', 'eids', 'lifetime', 'worker', 'recovery', 'modules', 'id5', 'reflect', 'clickid', 'device', 'bot', 'eip'].forEach(function (name) {
+        ['cookie', 'same-id', 'eids', 'lifetime', 'worker', 'recovery', 'modules', 'id5', 'intentiq', 'reflect', 'clickid', 'device', 'bot', 'eip'].forEach(function (name) {
           report(name, 'info', rows[name].querySelector('.sid-title').textContent.replace(/[:\u2026]+$/, '') + ': not checked', []);
         });
         return undefined;
@@ -693,6 +727,7 @@
         report('recovery', 'info', 'The HttpOnly recovery copy: ask the worker first', []);
         report('modules', 'info', 'Edge modules: ask the worker first', []);
         report('id5', 'info', 'ID5 ID (server-to-server): ask the worker first', []);
+        report('intentiq', 'info', 'IntentIQ ID (server-to-server): ask the worker first', []);
         report('device', 'info', 'Device data: ask the worker first', []);
         report('bot', 'info', 'Bot verdict: ask the worker first', []);
         report('eip', 'info', 'Encrypted IP address: ask the worker first', []);

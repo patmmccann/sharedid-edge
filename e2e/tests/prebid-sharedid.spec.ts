@@ -139,6 +139,10 @@ const LIVE = process.env['E2E_BASE_URL'] !== undefined;
 const ID5 = !LIVE || (process.env['E2E_MODULES'] ?? '').split(',').map(name => name.trim()).includes('id5');
 /** Against ID5's real API, whose IDs vary, rather than the local stub's `ID5*e2e-stub`. */
 const REAL_ID5 = LIVE && ID5;
+/** Whether the deployment runs the intentiq module: locally always; live, when E2E_MODULES lists it. */
+const INTENTIQ = !LIVE || (process.env['E2E_MODULES'] ?? '').split(',').map(name => name.trim()).includes('intentiq');
+/** Against IntentIQ's real API, which may have no ID for a test browser, rather than the local stub's `IIQ*e2e-stub`. */
+const REAL_INTENTIQ = LIVE && INTENTIQ;
 
 test('unmodified Prebid.js sharedIdSystem with pixelUrl gets a long-lived server-set SharedID', async ({ page, context, sid }) => {
   // First visit: Prebid.js mints an id and sends it to pixelUrl before writing its own cookie.
@@ -726,6 +730,123 @@ test('with Global Privacy Control, there\'s no ID5 ID, and an existing cache is 
   await expect(page.locator('[data-check="id5"]')).toHaveAttribute('data-status', 'info');
 });
 
+// The intentiq vendor module. Locally, server.ts runs it against a stub of IntentIQ in its own process; live, only the
+// deployment that builds it (E2E_MODULES=intentiq: e2e.sharedid.dev/intentiq/, once the INTENTIQ_PARTNER_TOKEN secret is
+// set) runs it, against IntentIQ's real API. The browser sees only the worker: the intentiq.com EID in /_sid/v1, and the
+// HttpOnly cache cookie. What IntentIQ receives is checked by the module's unit tests and the conformance suite.
+interface IntentiqPayload {
+  readonly eids?: readonly { readonly source: string; readonly uids: readonly { readonly id: string }[] }[];
+  readonly ext?: { readonly modules?: { readonly intentiq?: { readonly status?: string; readonly forwards?: boolean } } };
+}
+const IIQ_COOKIE = 'sid_intentiq';
+const NO_INTENTIQ = 'this deployment doesn\'t build the intentiq module (E2E_MODULES)';
+
+/** The module's cache cookie, decoded (percent-encoded JSON): `k`, what IntentIQ answered; `e`, its EIDs. */
+interface IntentiqCache { readonly k?: string; readonly e?: readonly unknown[] }
+function intentiqCache(value: string): IntentiqCache {
+  return JSON.parse(decodeURIComponent(value)) as IntentiqCache;
+}
+
+async function intentiqV1(page: Page, path: string): Promise<IntentiqPayload> {
+  const v1 = page.waitForResponse(response => new URL(response.url()).pathname === `${SID}/v1`, { timeout: 15_000 });
+  await visit(page, path);
+  return await (await v1).json() as IntentiqPayload;
+}
+
+function intentiqId(payload: IntentiqPayload): string | undefined {
+  return payload.eids?.find(eid => eid.source === 'intentiq.com')?.uids[0]?.id;
+}
+
+/**
+ * Page views with the panel's /_sid/v1 call until the worker has IntentIQ's answer in its cache cookie, which it sets only
+ * when IntentIQ answered. Locally the stub answers at once; live, IntentIQ gets up to four page views. Fails when the
+ * module reports an error or a timeout, consent unexpectedly rules it out, or no answer is ever cached.
+ */
+async function visitUntilIntentiqAnswers(page: Page, context: BrowserContext): Promise<{ readonly payload: IntentiqPayload; readonly cache: IntentiqCache; readonly value: string }> {
+  for (let attempt = 1; ; attempt++) {
+    const payload = await intentiqV1(page, '/?checks=1');
+    expect(['ok', 'empty'], 'the intentiq module failed').toContain(payload.ext?.modules?.intentiq?.status);
+    expect(payload.ext?.modules?.intentiq?.forwards).toBe(true);
+    const value = (await cookie(context, IIQ_COOKIE))?.value;
+    if (value !== undefined) return { payload, cache: intentiqCache(value), value };
+    if (!REAL_INTENTIQ || attempt === 4) throw new Error(`no answer from IntentIQ cached in ${IIQ_COOKIE} after ${String(attempt)} page views`);
+  }
+}
+
+/**
+ * The IntentIQ ID the worker returns, checked against its cache: locally the stub's; live, any ID IntentIQ gives, or none
+ * when IntentIQ legitimately had none for this test browser or opted it out, which the test records. An answer IntentIQ
+ * gave as an error (cached as `k: "error"`) fails.
+ */
+function expectIntentiqId(payload: IntentiqPayload, cache: IntentiqCache): string | undefined {
+  const id = intentiqId(payload);
+  if (!REAL_INTENTIQ) {
+    expect(id).toBe('IIQ*e2e-stub');
+    return id;
+  }
+  expect(cache.k, 'IntentIQ answered with an error').not.toBe('error');
+  if (cache.k === 'none' || cache.k === 'optout') {
+    test.info().annotations.push({ type: 'intentiq', description: `IntentIQ answered without an ID for this browser (${cache.k})` });
+    expect(id).toBeUndefined();
+    return undefined;
+  }
+  expect(id).toMatch(/\S/);
+  return id;
+}
+
+test('with consent, /_sid/v1 has the IntentIQ ID the worker fetched server-to-server, cached in an HttpOnly cookie', async ({ page, context }) => {
+  test.skip(!INTENTIQ, NO_INTENTIQ);
+  const { payload, cache } = await visitUntilIntentiqAnswers(page, context);
+  const id = expectIntentiqId(payload, cache);
+  expect((await cookie(context, IIQ_COOKIE))?.httpOnly).toBe(true);
+  const row = page.locator('[data-check="intentiq"]');
+  if (id === undefined) {
+    await expect(row).toHaveAttribute('data-status', 'info');
+    return;
+  }
+  await expect(row).toHaveAttribute('data-status', 'pass');
+  await expect(row).toContainText(id);
+});
+
+test('the IntentIQ cache cookie is sent back and reused: the next page view gets the same answer without a new cache', async ({ page, context, sid }) => {
+  test.skip(!INTENTIQ, NO_INTENTIQ);
+  const { payload: before, value: first } = await visitUntilIntentiqAnswers(page, context);
+  sid.reset();
+  const sync = page.waitForResponse(response => new URL(response.url()).pathname === `${SID}/sync`);
+  const v1 = page.waitForResponse(response => new URL(response.url()).pathname === `${SID}/v1`, { timeout: 15_000 });
+  await visit(page, '/?checks=1');
+  const response = await v1;
+  const payload = await response.json() as IntentiqPayload;
+  expect(intentiqId(payload)).toBe(intentiqId(before));
+  for (const request of await sid.requests()) expect(request.cookie).toContain(`${IIQ_COOKIE}=${first}`);
+  for (const answer of [await sync, response]) {
+    expect((await answer.headerValues('set-cookie')).filter(line => line.startsWith(`${IIQ_COOKIE}=`))).toEqual([]);
+  }
+  expect((await cookie(context, IIQ_COOKIE))?.value).toBe(first);
+});
+
+test('without purpose 1 consent, there\'s no IntentIQ ID and the cache is deleted', async ({ page, context }) => {
+  test.skip(!INTENTIQ, NO_INTENTIQ);
+  await visitUntilIntentiqAnswers(page, context);
+  await page.goto(at('/?consent=denied'));
+  await expect.poll(() => gdprMeta(page)).toMatchObject({ gdprApplies: true });
+  const payload = await (await page.request.get(`${SID}/v1`)).json() as IntentiqPayload;
+  expect(intentiqId(payload)).toBeUndefined();
+  expect(['skipped', 'empty']).toContain(payload.ext?.modules?.intentiq?.status);
+  expect(await cookie(context, IIQ_COOKIE)).toBeUndefined();
+});
+
+test('with Global Privacy Control, there\'s no IntentIQ ID, and an existing cache is deleted', async ({ page, context }) => {
+  test.skip(!INTENTIQ, NO_INTENTIQ);
+  await visitUntilIntentiqAnswers(page, context);
+  await page.setExtraHTTPHeaders({ 'Sec-GPC': '1' });
+  const payload = await intentiqV1(page, '/?checks=1');
+  expect(intentiqId(payload)).toBeUndefined();
+  expect(payload.ext?.modules?.intentiq?.forwards).toBe(false);
+  expect(await cookie(context, IIQ_COOKIE)).toBeUndefined();
+  await expect(page.locator('[data-check="intentiq"]')).toHaveAttribute('data-status', 'info');
+});
+
 test('the demo\'s ID5 tiles count only their own jobs, and the main tiles of their workflows not theirs', async ({ page }) => {
   test.skip(LIVE, 'the demo\'s tiles are checked once, locally');
   await page.route('https://api.github.com/**', route => {
@@ -736,7 +857,14 @@ test('the demo\'s ID5 tiles count only their own jobs, and the main tiles of the
         { name: 'Deploy to sharedid.dev, verify, conformance', conclusion: 'success' },
         { name: 'Prebid.js end to end, live (chromium)', conclusion: 'success' },
         { name: 'Deploy /id5 (the id5 module, against ID5), check', conclusion: 'success' },
-        { name: 'Prebid.js end to end, live on /id5 (chromium)', conclusion: 'failure' }
+        { name: 'Prebid.js end to end, live on /id5 (chromium)', conclusion: 'failure' },
+        { name: 'Is IntentIQ set up', conclusion: 'success' },
+        { name: 'Deploy /intentiq (the intentiq module, against IntentIQ), check', conclusion: 'skipped' },
+        { name: 'Prebid.js end to end, live on /intentiq (chromium)', conclusion: 'skipped' }
+      ],
+      '/runs/2/': [
+        { name: 'Container image (build, smoke tests, conformance behind nginx)', conclusion: 'success' },
+        { name: 'Prebid.js end to end (real Safari, macOS)', conclusion: 'failure' }
       ],
       '/runs/3/': [
         { name: 'Deploy the image to AWS and the publisher to Cloudflare, then check them', conclusion: 'success' },
@@ -754,6 +882,11 @@ test('the demo\'s ID5 tiles count only their own jobs, and the main tiles of the
   const tile = (name: RegExp) => page.locator('.tile').filter({ has: page.locator('h3', { hasText: name }) });
   await expect(tile(/Cloudflare Worker$/)).toHaveAttribute('data-status', 'pass');
   await expect(tile(/Cloudflare Worker with ID5$/)).toHaveAttribute('data-status', 'fail');
+  // Skipped until the repository has IntentIQ's test partner token, and it says so; the main tile ignores its jobs.
+  await expect(tile(/Cloudflare Worker with IntentIQ$/)).toHaveAttribute('data-status', 'info');
+  await expect(tile(/Cloudflare Worker with IntentIQ$/)).toContainText('needs IntentIQ\u2019s test partner token');
+  // The CI tile counts only the container job, which runs IntentIQ's stub.
+  await expect(tile(/IntentIQ against a stub \(CI\)$/)).toHaveAttribute('data-status', 'pass');
   await expect(tile(/on AWS Lambda behind a Cloudflare publisher$/)).toHaveAttribute('data-status', 'fail');
   await expect(tile(/Cloudflare publisher, with ID5$/)).toHaveAttribute('data-status', 'pass');
 });
@@ -948,7 +1081,7 @@ test('the results panel\'s encrypted-ip row: well formed with consent, grey with
 // The demo's tiles for the main sites and for the copies with the platform modules, at /platform/.
 const AWS_TILE = '.tile[data-workflow="e2e-aws.yml"]:not([data-site$="/platform/"])';
 const AWS_PLATFORM_TILE = '.tile[data-workflow="e2e-aws.yml"][data-site$="/platform/"]';
-const CLOUDFLARE_TILE = '.tile[data-workflow="e2e-cloudflare.yml"]:not([data-site$="/platform/"]):not([data-site$="/id5/"])';
+const CLOUDFLARE_TILE = '.tile[data-workflow="e2e-cloudflare.yml"]:not([data-site$="/platform/"]):not([data-site$="/id5/"]):not([data-site$="/intentiq/"])';
 const CLOUDFLARE_PLATFORM_TILE = '.tile[data-workflow="e2e-cloudflare.yml"][data-site$="/platform/"]';
 
 test('the demo\'s /platform tiles count only their own jobs, and the main sites\' tiles not theirs', async ({ page }) => {

@@ -5,6 +5,7 @@ import type { BuildOption } from './cases.js';
 import { freePort } from './emulator.js';
 import { startDockerTarget } from './docker-nginx.js';
 import { startFastlyTarget } from './fastly-viceroy.js';
+import { stubbedVendors } from './vendor-stub.js';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -35,17 +36,14 @@ export interface RunningTarget {
    */
   readonly limitations: Readonly<Record<string, string>>;
   /**
-   * The ID5 stub's URL (id5-stub.ts), when the target runs one: the Node.js and docker targets, for a configuration
-   * whose SID_MODULES lists `id5`. Its `GET /__requests` lists the bodies the server sent (id5-checks.ts).
+   * The vendor stubs' URLs (vendor-stub.ts), by module, when the target runs them: the Node.js and docker targets, for a
+   * configuration whose SID_MODULES lists `id5` or `intentiq`. Their `GET /__requests` lists what the server sent
+   * (id5-checks.ts, intentiq-checks.ts).
    */
-  readonly id5Stub?: string;
+  readonly vendorStubs?: Readonly<Record<string, string>>;
   stop(): Promise<void>;
 }
 
-/** Whether a configuration's SID_MODULES lists the id5 module. */
-function listsId5(config: Readonly<Record<string, string>>): boolean {
-  return (config['SID_MODULES'] ?? '').split(',').some(name => name.trim() === 'id5');
-}
 
 export type TargetName = 'node' | 'docker' | 'wrangler' | 'lambda' | 'lambda-aws-emulator' | 'lambda-edge' | 'lambda-edge-viewer' | 'vercel' | 'azure' | 'gcp' | 'akamai' | 'fastly';
 
@@ -241,14 +239,14 @@ function encryptedIpCases(reason: string): [string, string][] {
 const NO_X25519 = "the runtime's Web Crypto has no X25519, which HPKE needs";
 
 /**
- * Forwarding modules (tag-gateway), and modules that send requests from run (id5): adapters whose platform doesn't send
+ * Forwarding modules (tag-gateway), and modules that send requests from run (id5, intentiq): adapters whose platform doesn't send
  * requests to other hosts refuse one in
  * SID_MODULES (no `forwardFetch`: every request the adapter answers is a 500), so their files are listed, except, for a
  * target whose platform routes only the base path to the adapter (Azure's route template), the cases that expect the
  * platform's own 404 for a path the module doesn't own.
  */
 const NO_FORWARDING = "the adapter doesn't support forwarding modules, and refuses one in SID_MODULES";
-const FORWARDING_FILES = ['module-tag-gateway.json', 'module-tag-gateway-gpc-anonymous.json', 'module-tag-gateway-invalid-config.json', 'module-id5.json'];
+const FORWARDING_FILES = ['module-tag-gateway.json', 'module-tag-gateway-gpc-anonymous.json', 'module-tag-gateway-invalid-config.json', 'module-id5.json', 'module-intentiq.json'];
 function forwardingFiles(reason: string, except: readonly string[] = []): [string, string][] {
   return FORWARDING_FILES.flatMap(file => {
     const parsed = JSON.parse(readFileSync(join(ROOT, 'conformance/cases', file), 'utf8')) as { readonly cases: readonly { readonly name: string }[] };
@@ -289,6 +287,14 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, s
       'fetches the ID5 ID with the client IP, user agent and SharedID, returns it in eids and caches it',
       'fetches it on /sync too, where only the cache cookie is set',
       "fetches it where GDPR applies with ID5's vendor consent, purposes 1 and 2, and Special Feature 1"
+    ]),
+    // So does the intentiq module.
+    ...limited('module-intentiq.json', NO_FETCH_OR_CLIENT_IP, [
+      'fetches the IntentIQ IDs with the client IP, user agent, site and SharedID, returns them in eids and caches them',
+      'fetches them on /sync too, where only the cache cookie is set',
+      "fetches them where GDPR applies with IntentIQ's vendor consent, sending the TC string in the gdpr-consent header",
+      "keeps IntentIQ's opt-out: no IntentIQ EID, and the opt-out cached",
+      'caches an answer without IDs for its TTL, and returns no IntentIQ EID'
     ]),
     ...encryptedIpCases(CLIENT_IP),
     // the module is off here, but the case shows the ip module's ortb2.device.ip for its fixture client IP
@@ -472,16 +478,16 @@ export async function startTarget(
     // that sends each request from the case's client IP, since nginx overwrites X-Forwarded-For. The image runs core
     // unbundled with every opt-in module, as the Node.js target does: SID_MODULE_PACKAGES for vendor-modules, and the
     // no-tcf preload. Plain http on a local address, so cookies aren't Secure.
-    // With id5, ID5's stub runs as a container next to the server's, which sends its requests for ID5 there.
-    const { stop, id5Stub } = await startDockerTarget({
+    // With id5 or intentiq, the vendor's stub runs as a container next to the server's, which sends its requests there.
+    const { stop, vendorStubs } = await startDockerTarget({
       port,
       env: { ...vendorPackages, ...config },
       image: process.env['SID_DOCKER_IMAGE'] ?? 'sharedid-edge-node:conformance',
       conformanceDir: join(ROOT, 'conformance'),
       preload: ['upstream-preload.js', ...(noTcf ? ['no-tcf.js'] : [])],
-      id5Stub: listsId5(config)
+      vendorStubs: stubbedVendors(config)
     });
-    return { baseUrl, publicOrigin: caseConfig['SID_PUBLIC_ORIGIN'] ?? baseUrl, stop, requestHeaders: headers => ({ ...headers }), unavailable: UNAVAILABLE[target], limitations: LIMITATIONS[target] ?? {}, ...(id5Stub === undefined ? {} : { id5Stub }) };
+    return { baseUrl, publicOrigin: caseConfig['SID_PUBLIC_ORIGIN'] ?? baseUrl, stop, requestHeaders: headers => ({ ...headers }), unavailable: UNAVAILABLE[target], limitations: LIMITATIONS[target] ?? {}, vendorStubs };
   }
   if (target === 'fastly') {
     // The real Compute package (deploy*/main.wasm) in Viceroy, Fastly's local runtime, behind a relay that sends each
@@ -498,18 +504,21 @@ export async function startTarget(
     return { baseUrl, publicOrigin: caseConfig['SID_PUBLIC_ORIGIN'] ?? baseUrl, stop, requestHeaders: headers => ({ ...headers }), unavailable: UNAVAILABLE[target], limitations: LIMITATIONS[target] ?? {} };
   }
   let child: ChildProcess;
-  // A process the target needs besides `child`, stopped with it.
-  let upstream: { readonly child: ChildProcess; readonly url: string } | undefined;
-  // The Node.js target with id5: ID5's stub as its own process, which the server sends its requests for ID5 to.
-  let id5Stub: string | undefined;
+  // Processes the target needs besides `child`, stopped with it.
+  const upstreams: { readonly child: ChildProcess; readonly url: string }[] = [];
+  // The Node.js target with id5 or intentiq: the vendor's stub as its own process, which the server sends its requests to.
+  const vendorStubs: Record<string, string> = {};
+  const stubEnv: Record<string, string> = {};
   if (target === 'node') {
-    if (listsId5(config)) {
+    for (const vendor of stubbedVendors(config)) {
       const stubPort = await freePort();
-      upstream = { url: `http://127.0.0.1:${String(stubPort)}`, child: spawn(process.execPath, [join(ROOT, 'conformance/dist/id5-stub.js'), String(stubPort)], { stdio: ['ignore', 'ignore', 'inherit'] }) };
-      id5Stub = upstream.url;
+      const url = `http://127.0.0.1:${String(stubPort)}`;
+      upstreams.push({ url, child: spawn(process.execPath, [join(ROOT, 'conformance/dist', vendor.script), String(stubPort)], { stdio: ['ignore', 'ignore', 'inherit'] }) });
+      vendorStubs[vendor.module] = url;
+      stubEnv[vendor.env] = url;
     }
     child = spawn(process.execPath, [...STAND_IN, ...(noTcf ? ['--import', pathToFileURL(join(ROOT, 'conformance/dist/no-tcf.js')).href] : []), join(ROOT, 'packages/adapters/node/dist/cli.js')], {
-      env: { PATH: process.env['PATH'] ?? '', PORT: String(port), HOST: '127.0.0.1', ...vendorPackages, ...config, ...(id5Stub === undefined ? {} : { CONFORMANCE_ID5_STUB: id5Stub }) },
+      env: { PATH: process.env['PATH'] ?? '', PORT: String(port), HOST: '127.0.0.1', ...vendorPackages, ...config, ...stubEnv },
       stdio: ['ignore', 'ignore', 'inherit']
     });
   } else if (target === 'lambda') {
@@ -578,13 +587,13 @@ export async function startTarget(
     const functionPort = await freePort();
     const location = JSON.stringify(GCP_LOCATION_HEADERS);
     const framework = join(ROOT, 'node_modules/@google-cloud/functions-framework/build/src/main.js');
-    upstream = {
+    upstreams.push({
       url: `http://127.0.0.1:${String(functionPort)}`,
       child: spawn(process.execPath, [...STAND_IN, framework, '--target=sharedidEdge', `--source=${join(ROOT, 'packages/adapters/gcp-functions', bundle)}`, `--port=${String(functionPort)}`], {
         env: { PATH: process.env['PATH'] ?? '', SID_PUBLIC_ORIGIN: baseUrl, SID_LOCATION_HEADERS: location, ...config },
         stdio: ['ignore', 'ignore', 'inherit']
       })
-    };
+    });
     child = spawn(process.execPath, [...STAND_IN, join(ROOT, 'conformance/dist/gcp-emulator.js')], {
       env: { PATH: process.env['PATH'] ?? '', PORT: String(port), UPSTREAM_PORT: String(functionPort), SID_LOCATION_HEADERS: location, ...config },
       stdio: ['ignore', 'ignore', 'inherit']
@@ -606,12 +615,12 @@ export async function startTarget(
     });
   }
   const stopChild = stopper(child);
-  const stopUpstream = upstream === undefined ? () => Promise.resolve() : stopper(upstream.child);
+  const stopUpstreams = upstreams.map(upstream => stopper(upstream.child));
   const stop = async (): Promise<void> => {
-    await Promise.all([stopChild(), stopUpstream()]);
+    await Promise.all([stopChild(), ...stopUpstreams.map(stopOne => stopOne())]);
   };
   try {
-    if (upstream !== undefined) await waitUntilUp(upstream.url, upstream.child, 15_000);
+    for (const upstream of upstreams) await waitUntilUp(upstream.url, upstream.child, 15_000);
     // wrangler dev starts slowly, and the AWS Emulator target deploys a function first.
     await waitUntilUp(baseUrl, child, target === 'wrangler' || target === 'lambda-aws-emulator' ? 60_000 : 15_000);
   } catch (error) {
@@ -625,6 +634,6 @@ export async function startTarget(
     requestHeaders: target === 'wrangler' ? asRequestCf : headers => ({ ...headers }),
     unavailable: UNAVAILABLE[target],
     limitations: LIMITATIONS[target] ?? {},
-    ...(id5Stub === undefined ? {} : { id5Stub })
+    vendorStubs
   };
 }

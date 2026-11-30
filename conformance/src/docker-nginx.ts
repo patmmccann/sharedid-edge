@@ -20,9 +20,10 @@
 // local: on Linux, `sudo ip route add local 192.0.2.0/24 dev lo`, as CI does for the cases' ranges. The cases'
 // Cloudflare location headers pass through nginx unchanged, as they would from Cloudflare in front of it.
 //
-// With `id5Stub` (case files that list the `id5` module), a third container: ID5's stub (id5-stub.ts), from the same
-// image with `node` as its entry point, on the host's network. The server gets `CONFORMANCE_ID5_STUB`, so the upstream
-// stand-in sends its requests for ID5 there: a real request from the server's container to another, which the
+// With `vendorStubs` (case files that list the `id5` or `intentiq` module), a container per vendor: its stub
+// (vendor-stub.ts: id5-stub.ts, intentiq-stub.ts), from the same image with `node` as its entry point, on the host's
+// network. The server gets the stub's variable (`CONFORMANCE_ID5_STUB`, `CONFORMANCE_INTENTIQ_STUB`), so the upstream
+// stand-in sends its requests for that vendor there: a real request from the server's container to another, which the
 // browser (the runner) never makes.
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -31,6 +32,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { caseClientIp, forwardFrom, freePort, readBody, serveRelay } from './emulator.js';
+import type { StubbedVendor } from './vendor-stub.js';
 
 const run = promisify(execFile);
 
@@ -48,14 +50,14 @@ export interface DockerTargetOptions {
   readonly conformanceDir: string;
   /** Files under conformance/dist/ the server preloads with --import, like upstream-preload.js. */
   readonly preload: readonly string[];
-  /** Whether to run ID5's stub as a container next to the server, and point the server at it (see above). */
-  readonly id5Stub?: boolean;
+  /** The vendors whose stub runs as a container next to the server, with the server pointed at it (see above). */
+  readonly vendorStubs?: readonly StubbedVendor[];
 }
 
-/** A running docker target: how to stop it, and the ID5 stub's URL when it has one. */
+/** A running docker target: how to stop it, and the vendor stubs' URLs, by module. */
 export interface DockerTarget {
   readonly stop: () => Promise<void>;
-  readonly id5Stub: string | undefined;
+  readonly vendorStubs: Readonly<Record<string, string>>;
 }
 
 /**
@@ -93,8 +95,12 @@ async function docker(...args: string[]): Promise<string> {
 /** Starts the server's container and nginx, and the relay in front; resolves once nginx answers, to a function that stops them. */
 export async function startDockerTarget(options: DockerTargetOptions): Promise<DockerTarget> {
   const trustProxy = /^(1|true|yes|on)$/i.test(options.env['SID_TRUST_PROXY'] ?? '');
-  const [serverPort, nginxPort, stubPort] = [await freePort(), await freePort(), await freePort()];
-  const id5Stub = options.id5Stub === true ? `http://127.0.0.1:${String(stubPort)}` : undefined;
+  const [serverPort, nginxPort] = [await freePort(), await freePort()];
+  const stubs: { readonly vendor: StubbedVendor; readonly port: number; readonly url: string }[] = [];
+  for (const vendor of options.vendorStubs ?? []) {
+    const port = await freePort();
+    stubs.push({ vendor, port, url: `http://127.0.0.1:${String(port)}` });
+  }
   const name = `sharedid-conformance-${String(options.port)}`;
   const dir = mkdtempSync(join(tmpdir(), 'sharedid-nginx-'));
   const conf = join(dir, 'default.conf');
@@ -107,16 +113,16 @@ export async function startDockerTarget(options: DockerTargetOptions): Promise<D
     // The image's health check isn't used here; off, so it doesn't take a port.
     HEALTH_PORT: '',
     NODE_OPTIONS: options.preload.map(file => `--import /conformance/dist/${file}`).join(' '),
-    ...(id5Stub === undefined ? {} : { CONFORMANCE_ID5_STUB: id5Stub })
+    ...Object.fromEntries(stubs.map(stub => [stub.vendor.env, stub.url]))
   };
   const stopAll = async (): Promise<void> => {
-    await docker('rm', '-f', `${name}-server`, `${name}-nginx`, ...(id5Stub === undefined ? [] : [`${name}-id5`])).catch(() => undefined);
+    await docker('rm', '-f', `${name}-server`, `${name}-nginx`, ...stubs.map(stub => `${name}-${stub.vendor.module}`)).catch(() => undefined);
     rmSync(dir, { recursive: true, force: true });
   };
   try {
-    if (id5Stub !== undefined) {
-      await docker('run', '-d', '--name', `${name}-id5`, '--network', 'host', '--no-healthcheck', '--entrypoint', 'node',
-        '-v', `${options.conformanceDir}:/conformance:ro`, options.image, '/conformance/dist/id5-stub.js', String(stubPort));
+    for (const stub of stubs) {
+      await docker('run', '-d', '--name', `${name}-${stub.vendor.module}`, '--network', 'host', '--no-healthcheck', '--entrypoint', 'node',
+        '-v', `${options.conformanceDir}:/conformance:ro`, options.image, `/conformance/dist/${stub.vendor.script}`, String(stub.port));
     }
     await docker('run', '-d', '--name', `${name}-server`, '--network', 'host', '--no-healthcheck',
       '-v', `${options.conformanceDir}:/conformance:ro`,
@@ -135,7 +141,7 @@ export async function startDockerTarget(options: DockerTargetOptions): Promise<D
   });
 
   return {
-    id5Stub,
+    vendorStubs: Object.fromEntries(stubs.map(stub => [stub.vendor.module, stub.url])),
     stop: async () => {
       await closeRelay();
       await stopAll();
