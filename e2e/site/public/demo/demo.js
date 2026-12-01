@@ -177,11 +177,15 @@
     return hours < 48 ? hours + ' h ago' : Math.round(hours / 24) + ' days ago';
   }
 
+  // A cancelled job (superseded by a newer run, or never given a runner) didn't test anything: not a failure.
   function jobStatus(job) {
     if (job.conclusion === 'success') return 'pass';
-    if (job.conclusion === 'skipped' || job.conclusion === 'neutral' || job.conclusion === null) return 'info';
+    if (job.conclusion === 'skipped' || job.conclusion === 'neutral' || job.conclusion === 'cancelled' || job.conclusion === null) return 'info';
     return 'fail';
   }
+
+  // How many of the latest completed runs a tile looks through for one where its jobs ran.
+  var LOOKBACK = 3;
 
   // A browser job's chip: "chromium" from "Prebid.js end to end, pub.hotba.be (chromium)".
   function browser(job) {
@@ -204,25 +208,52 @@
     return el('div', { 'class': 'checked' }, ['Checked ' + (Date.now() - at < 60000 ? 'just now' : ago(at)) + ' · ', again]);
   }
 
+  // The tile's own jobs in a run, and the tile's state from them.
+  function tileResult(tile, run, allJobs) {
+    var jobs = allJobs.filter(function (job) { return !BOOKKEEPING.test(job.name) && (!tile.jobs || tile.jobs.test(job.name)); });
+    var statuses = jobs.map(jobStatus);
+    var state = statuses.indexOf('fail') >= 0 ? 'fail' : statuses.indexOf('pass') >= 0 ? 'pass' : 'info';
+    return { run: run, jobs: jobs, state: state };
+  }
+
+  // The latest of `runs` in which the tile's jobs passed or failed, so a run whose jobs were all skipped or cancelled
+  // (superseded by a newer run, or never given a runner) doesn't hide the last real result. When none of them ran, the
+  // latest run.
+  function latestTested(tile, runs, fresh) {
+    var first;
+    function next(i) {
+      if (i >= runs.length) return first;
+      return github(API + '/runs/' + runs[i].id + '/jobs?per_page=100', fresh).then(function (answer) {
+        var result = tileResult(tile, runs[i], answer.body.jobs || []);
+        result.skippedNewer = i;
+        if (first === undefined) first = result;
+        return result.state === 'info' ? next(i + 1) : result;
+      });
+    }
+    return next(0);
+  }
+
   function load(tile, node, fresh) {
     var status = node.querySelector('.run');
     var at;
-    github(API + '/workflows/' + tile.workflow + '/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=1', fresh).then(function (answer) {
+    github(API + '/workflows/' + tile.workflow + '/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=' + LOOKBACK, fresh).then(function (answer) {
       at = answer.at;
-      var run = answer.body.workflow_runs && answer.body.workflow_runs[0];
-      if (!run) throw new Error('No completed run on main yet.');
-      return github(API + '/runs/' + run.id + '/jobs?per_page=100', fresh).then(function (jobs) { return [run, jobs.body.jobs || []]; });
+      var runs = answer.body.workflow_runs || [];
+      if (runs.length === 0) throw new Error('No completed run on main yet.');
+      return latestTested(tile, runs, fresh);
     }).then(function (result) {
-      var run = result[0];
-      var jobs = result[1].filter(function (job) { return !BOOKKEEPING.test(job.name) && (!tile.jobs || tile.jobs.test(job.name)); });
-      var statuses = jobs.map(jobStatus);
-      var state = statuses.indexOf('fail') >= 0 ? 'fail' : statuses.indexOf('pass') >= 0 ? 'pass' : 'info';
+      var run = result.run;
+      var jobs = result.jobs;
+      var state = result.state;
       node.setAttribute('data-status', state);
       node.querySelector('.icon').textContent = ICONS[state];
-      var words = { pass: 'Passed', fail: 'Failed', info: 'Didn\u2019t run (skipped: not set up, or an earlier job failed)' }[state];
+      var words = { pass: 'Passed', fail: 'Failed', info: 'Didn\u2019t run (skipped or cancelled: not set up, an earlier job failed, or no runner)' }[state];
+      var which = result.skippedNewer > 0
+        ? ' in the latest live run on main that ran these tests (newer runs skipped or cancelled them), '
+        : ' in the latest live run on main, ';
       status.textContent = '';
       status.appendChild(el('span', {}, [
-        el('strong', { text: words }), ' in the latest live run on main, ' + ago(run.updated_at) + ' (' +
+        el('strong', { text: words }), which + ago(run.updated_at) + ' (' +
           new Date(run.updated_at).toLocaleString() + ', ' + run.event + ', ' + run.head_sha.slice(0, 7) + '): ',
         el('a', { href: run.html_url, text: 'the run' }), ', ', el('a', { href: runsPage(tile), text: 'all runs' }), '.'
       ]));
