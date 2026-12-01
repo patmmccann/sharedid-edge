@@ -88,7 +88,7 @@ deploy_functions() {
   if [ -n "$domain" ]; then
     public_origin="https://$domain"
   fi
-  local module_config="{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]}}"
+  local module_config="{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_lc2_fpi\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true,\"prefer\":\"backup\"},{\"name\":\"_lc2_fpi_meta\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]}}"
   # As the Cloudflare e2e environment (packages/adapters/cloudflare/wrangler.jsonc, env.e2e): no pixel caching,
   # reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash, host-only, as Prebid.js writes
   # them) and _ga, and clickid; the cookie domain is the distribution's own (see README.md, Live tests).

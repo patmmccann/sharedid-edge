@@ -19,6 +19,8 @@ export interface CookieWrite {
   readonly attributes: Readonly<Record<string, string>>;
   /** True for a deletion: an expiry in the past, or `max-age` of 0 or less. */
   readonly deletion: boolean;
+  /** When it was written: `performance.now()`, comparable with the page's resource timing (a pixel call's `responseEnd`). */
+  readonly at: number;
 }
 
 const LOG = '__sidCookieWrites';
@@ -49,7 +51,7 @@ export async function recordCookieWrites(page: Page, names: RegExp): Promise<voi
           const maxAge = attributes['max-age'];
           const expires = attributes['expires'];
           const deletion = (maxAge !== undefined && Number(maxAge) <= 0) || (expires !== undefined && Date.parse(expires) < Date.now());
-          writes.push({ name, value: at < 0 ? '' : pair.slice(at + 1).trim(), attributes, deletion });
+          writes.push({ name, value: at < 0 ? '' : pair.slice(at + 1).trim(), attributes, deletion, at: performance.now() });
         }
         set.call(this, text);
       }

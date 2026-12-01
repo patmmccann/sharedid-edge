@@ -102,7 +102,7 @@ configure() {
       set_env SID_MODULES "$modules"
       set_env SID_MODULE_TIMEOUT_MS 200
       set_env SID_SKIP_BOTS declared
-      set_env SID_MODULE_CONFIG "{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]},\"bot\":{\"missingHeaders\":true}$encrypted_ip}"
+      set_env SID_MODULE_CONFIG "{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_lc2_fpi\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true,\"prefer\":\"backup\"},{\"name\":\"_lc2_fpi_meta\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]},\"bot\":{\"missingHeaders\":true}$encrypted_ip}"
       ;;
     conformance)
       # The defaults; SID_COOKIE_DOMAIN has none.

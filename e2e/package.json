@@ -15,10 +15,10 @@
   "devDependencies": {
     "@iabtechlabtcf/core": "^1.5.22",
     "@playwright/test": "^1.65.1",
-    "@types/node": "^24.10.1",
+    "@types/node": "^24.19.4",
     "@types/selenium-webdriver": "^4.35.7",
     "prebid.js": "11.54.0",
-    "selenium-webdriver": "^4.53.0",
+    "selenium-webdriver": "^4.54.0",
     "typescript": "~7.0.2"
   }
 }

@@ -514,6 +514,95 @@ for (const [trigger, prepare, path] of [
   });
 }
 
+// Prebid.js's LiveIntent module (liveIntentIdSystem, with LiveConnect), as the page configures it: identity resolution
+// and the collector are stubs beside the page, so nothing goes to LiveIntent (the tests block *.liadm.com to prove
+// it). LiveConnect writes its first-party ID, _lc2_fpi, from page script, on every page view, on the cookie domain;
+// reflect sets it again from the server on Prebid.js's pixel call ("prefer": "backup", so a deleted one comes back).
+// Where GDPR applies, LiveConnect stores and sends nothing (its privacy mode), so these run with
+// ?consent=notApplicable.
+const LIVEINTENT = /^_lc2_fpi(?:_meta)?$/;
+const OUTSIDE_GDPR = '/?consent=notApplicable';
+
+/** Blocks, and records, any request to LiveIntent's own hosts. */
+async function blockLiveIntent(page: Page): Promise<string[]> {
+  const blocked: string[] = [];
+  await page.route(/^https?:\/\/[^/]*liadm\.com\//, route => { blocked.push(route.request().url()); return route.abort(); });
+  return blocked;
+}
+
+/** _lc2_fpi in the browser's cookie jar: its value, domain and days left. */
+async function liveIntentCookie(context: BrowserContext): Promise<{ value: string; domain: string; days: number } | undefined> {
+  const found = (await context.cookies()).find(c => c.name === '_lc2_fpi');
+  return found === undefined ? undefined : { value: found.value, domain: found.domain, days: (found.expires - Date.now() / 1000) / DAY };
+}
+
+/** Loads the page outside GDPR and returns the pixel call's response and when it ended (resource timing). */
+async function visitOutsideGdpr(page: Page, path = OUTSIDE_GDPR): Promise<{ response: Response; syncEnd: number }> {
+  const response = await visit(page, path);
+  await page.waitForTimeout(300);
+  const syncEnd = await page.evaluate(sidPath => Math.max(...performance.getEntriesByType('resource')
+    .filter(entry => new URL(entry.name).pathname === sidPath).map(entry => (entry as PerformanceResourceTiming).responseEnd)), `${SID}/sync`);
+  return { response, syncEnd };
+}
+
+test('LiveIntent\'s _lc2_fpi, written by LiveConnect before the pixel call, ends every page view server-set, and nothing goes to LiveIntent', async ({ page, context }) => {
+  const blocked = await blockLiveIntent(page);
+  await recordCookieWrites(page, LIVEINTENT);
+  let first: string | undefined;
+  for (let view = 1; view <= 3; view++) {
+    const { response, syncEnd } = await visitOutsideGdpr(page);
+    const kept = await liveIntentCookie(context);
+    expect(kept?.value, `view ${String(view)}`).toMatch(/^[0-9a-f]{12}--[0-9a-z]{26}$/);
+    first ??= kept?.value;
+    expect(kept?.value).toBe(first);
+    // On the cookie domain, as LiveConnect finds it (the highest domain that takes a cookie): reflect's default.
+    expect(kept?.domain).toBe(COOKIE_DOMAIN === undefined ? new URL(String(page.url())).hostname : `.${COOKIE_DOMAIN}`);
+    // LiveConnect writes it from page script on every page view (Prebid.js 11.54.0's bundle), and before the pixel
+    // call: the call carries it, and its Set-Cookie, a year and more from the server, lands last.
+    const writes = (await cookieWrites(page)).filter(write => write.name === '_lc2_fpi' && !write.deletion);
+    for (const write of writes) expect(write.at, `view ${String(view)}`).toBeLessThan(syncEnd);
+    expect((await response.headerValues('set-cookie')).some(line => line.startsWith(`_lc2_fpi=${String(first)};`))).toBe(true);
+    expect(kept?.days).toBeGreaterThan(360);
+  }
+  expect(blocked).toEqual([]);
+});
+
+test('finding: where GDPR applies, LiveConnect stores and calls nothing, and its User ID callback never completes', async ({ page, context }) => {
+  test.info().annotations.push({ type: 'finding', description: 'LiveConnect privacy mode (Prebid.js 11.54.0); the page loads LiveIntent only outside GDPR for this reason' });
+  const blocked = await blockLiveIntent(page);
+  const stubs: string[] = [];
+  page.on('request', request => { if (/\/li-(?:idx|collect)\//.test(new URL(request.url()).pathname)) stubs.push(request.url()); });
+  // ?liveIntent=on: the module, under the default (GDPR) consent.
+  await visit(page, '/?liveIntent=on');
+  await page.waitForTimeout(1_000);
+  expect(await liveIntentCookie(context)).toBeUndefined();
+  expect(stubs).toEqual([]);
+  expect(blocked).toEqual([]);
+  // Its ID request is never made, so its callback never runs: pbjs.getUserIdsAsync() doesn't resolve.
+  const resolved = await page.evaluate(() => Promise.race([
+    (window as unknown as { pbjs: Pbjs }).pbjs.getUserIdsAsync().then(() => true),
+    new Promise<boolean>(resolve => setTimeout(() => { resolve(false); }, 3_000))
+  ]));
+  expect(resolved).toBe(false);
+});
+
+test('a deleted _lc2_fpi comes back from the keeper: LiveConnect mints a new one first, and "prefer": "backup" restores the old', async ({ page, context }) => {
+  await blockLiveIntent(page);
+  await visitOutsideGdpr(page);
+  await visitOutsideGdpr(page);
+  const original = (await liveIntentCookie(context))?.value;
+  expect(original).toBeDefined();
+  // Safari's cap on the script-written cookie, or a cleaner that leaves the HttpOnly keeper.
+  await context.clearCookies({ name: '_lc2_fpi' });
+  const { response } = await visitOutsideGdpr(page);
+  // The pixel call carried the new ID LiveConnect minted; the worker sets the saved one over it.
+  expect((await response.headerValues('set-cookie')).some(line => line.startsWith(`_lc2_fpi=${String(original)};`))).toBe(true);
+  expect((await liveIntentCookie(context))?.value).toBe(original);
+  // The next page view, LiveConnect reads the old ID again.
+  await visitOutsideGdpr(page);
+  expect((await liveIntentCookie(context))?.value).toBe(original);
+});
+
 // The clickid module: a landing page's click ID, from Prebid.js's pixel call's Referer, kept in a server-set cookie.
 test('a landing page\'s gclid is kept in a server-set _sid_gclid for 90 days, readable by page script', async ({ page, context, sid }) => {
   const gclid = `e2e-${String(Date.now())}_Test.x`;
@@ -914,6 +1003,25 @@ test('the results panel shows pbjs-unifiedid kept by reflect, and back with the 
   expect(new URL(page.url()).searchParams.get('unifiedIdWas')).toBe(TDID);
   expect((await sid.requests()).map(r => new URL(r.path, 'http://x').pathname)).toEqual([`${SID}/sync`]);
   expect(decodeURIComponent((await unifiedIdCookies(context))['pbjs-unifiedid']?.value ?? '')).toBe(`{"TDID":"${TDID}"}`);
+});
+
+test('the results panel shows LiveIntent _lc2_fpi kept by reflect outside GDPR, back with the same ID after "Delete _lc2_fpi and reload"', async ({ page, context, sid }) => {
+  await blockLiveIntent(page);
+  const row = page.locator('[data-check="liveintent"]');
+  await visit(page);
+  await expect(row).toHaveAttribute('data-status', 'info');
+  await expect(row).toContainText('GDPR');
+  await visitOutsideGdpr(page);
+  await visitOutsideGdpr(page);
+  const original = (await liveIntentCookie(context))?.value;
+  await expect(row).toHaveAttribute('data-status', /^(pass|info)$/);
+  await expect(row).toContainText(String(original));
+  sid.reset();
+  await reloadWith(page, () => row.locator('#sid-liveintent-delete').click());
+  await expect(row).toHaveAttribute('data-status', 'pass');
+  await expect(row).toContainText('with the same ID');
+  expect((await sid.requests()).map(r => new URL(r.path, 'http://x').pathname)).toEqual([`${SID}/sync`]);
+  expect((await liveIntentCookie(context))?.value).toBe(original);
 });
 
 test('the results panel links to a landing page with a gclid, and shows it kept in _sid_gclid', async ({ page, context, sid }) => {

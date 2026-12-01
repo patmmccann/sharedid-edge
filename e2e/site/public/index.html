@@ -15,6 +15,12 @@
     if (window.SID_E2E_GPP) consentManagement.gpp = { cmpApi: 'static', consentData: window.SID_E2E_GPP };
     // No consentManagement at all without a CMP (?consent=none and no ?gpp): an empty one would wait for a TCF CMP.
     if (consentManagement.gdpr || consentManagement.gpp) pbjs.setConfig({ consentManagement: consentManagement });
+    // LiveIntent runs where GDPR doesn't apply on this page view (?consent=notApplicable or none): where it does,
+    // LiveConnect stores and sends nothing, and never completes its User ID callback, so pbjs.getUserIdsAsync() wouldn't
+    // resolve. ?liveIntent=on adds it anyway (a test checks that), ?liveIntent=off leaves it out.
+    var liveIntentParam = new URLSearchParams(location.search).get('liveIntent');
+    var consentParam = new URLSearchParams(location.search).get('consent');
+    var liveIntent = liveIntentParam === 'on' || (liveIntentParam !== 'off' && (consentParam === 'notApplicable' || consentParam === 'none'));
     pbjs.setConfig({
       userSync: {
         syncDelay: 0,
@@ -42,6 +48,20 @@
             { type: 'cookie', name: 'pbjs-unifiedid', expires: 30 },
             new URLSearchParams(location.search).has('unifiedIdRefresh') ? { refreshInSeconds: Number(new URLSearchParams(location.search).get('unifiedIdRefresh')) } : {}
           )
+        }]).concat(!liveIntent ? [] : [{
+          // Prebid.js's LiveIntent module (liveIntentIdSystem, with LiveConnect), as a publisher configures it, but with no
+          // call to LiveIntent: identity resolution from li-idx/ beside the page (a fixed test ID) and the collector at
+          // li-collect/ beside it, with a clearly fake publisher ID. LiveConnect writes its
+          // first-party ID, _lc2_fpi, from page script on the highest domain it can, on every page view, before Prebid.js's
+          // pixel call; SharedID Edge's reflect module sets it again from the server on that call. The User ID module keeps
+          // the resolved ID in its own cookie, _li_pbid (a day). ?liveIntent=off leaves the module out.
+          name: 'liveIntentId',
+          params: {
+            publisherId: 'sharedid-e2e-test.json',
+            url: location.pathname.replace(/[^/]*$/, '') + 'li-idx',
+            liCollectConfig: { collectorUrl: location.pathname.replace(/[^/]*$/, '') + 'li-collect' }
+          },
+          storage: { type: 'cookie', name: '_li_pbid', expires: 1 }
         }])
       }
     });

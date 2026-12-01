@@ -13,7 +13,9 @@ The module never changes, returns or logs the values. It only sets cookies, and 
 - [Turning it on](#turning-it-on)
 - [What it does](#what-it-does)
 - [Match the original cookie's attributes](#match-the-original-cookies-attributes)
+- [Walkthrough: make your Prebid.js user IDs sticky](#walkthrough-make-your-prebidjs-user-ids-sticky)
 - [Make Prebid.js's Unified ID sticky and server-set](#make-prebidjss-unified-id-sticky-and-server-set)
+- [Make LiveIntent's first-party ID sticky](#make-liveintents-first-party-id-sticky)
 - [Duplicates](#duplicates)
 - [Restore Google Analytics and Ads cookies after Safari deletes them (`_ga`, `_gcl_aw`, `_gcl_au`)](#restore-google-analytics-and-ads-cookies-after-safari-deletes-them-_ga-_gcl_aw-_gcl_au)
 - [The keeper cookie](#the-keeper-cookie)
@@ -112,6 +114,98 @@ So, for each cookie:
 
 You can check in the browser's developer tools after a `/_sid/sync` or `/_sid/v1` call: there should be one cookie of each name, with the new expiry.
 
+## Walkthrough: make your Prebid.js user IDs sticky
+
+A real site runs more than one user ID from Prebid.js. Besides SharedID, two of the common ones keep their value in a first-party cookie a script writes, which Safari caps at 7 days: Prebid.js's **Unified ID** (`pbjs-unifiedid`, from The Trade Desk) and **LiveIntent**'s (`_lc2_fpi`). This walkthrough ties the two per-cookie sections below into one deployment: the Prebid.js config a publisher really runs, and the single `reflect` config that makes all of their cookies server-set. It's the setup the project's [live demo](https://e2e.sharedid.dev/demo/) runs on every deployment. The two sections that follow it, [Unified ID](#make-prebidjss-unified-id-sticky-and-server-set) and [LiveIntent](#make-liveintents-first-party-id-sticky), are the per-cookie reference; read them for the detail behind each line here.
+
+This assumes SharedID Edge is already deployed on your own domain, answering `/_sid/*` on the site's own IP addresses. If it isn't, deploy it first (see [Pick your platform](../../../README.md#pick-your-platform)); nothing below works until a server-set cookie from `/_sid/*` survives Safari's cap, which is what deploying it gives you.
+
+### 1. The Prebid.js side
+
+Configure the User ID module as you would without SharedID Edge, with all three IDs. Nothing here is special to `reflect`: it reads the same cookies these modules already write.
+
+```js
+pbjs.setConfig({
+  userSync: {
+    auctionDelay: 300,
+    userIds: [
+      {
+        name: 'sharedId',
+        params: { pixelUrl: '/_sid/sync', extend: true, pixelConsent: true },
+        storage: { type: 'cookie', name: '_pubcid', expires: 365 }
+      },
+      {
+        name: 'unifiedId',
+        params: { partner: '<your Trade Desk partner ID>' },
+        storage: { type: 'cookie', name: 'pbjs-unifiedid', expires: 30 }
+      },
+      {
+        name: 'liveIntentId',
+        params: { publisherId: '<your LiveIntent publisher ID>' },
+        storage: { type: 'cookie', name: '_li_pbid', expires: 1 }
+      }
+    ]
+  }
+});
+```
+
+- **`sharedId`** is the base: `pixelUrl: '/_sid/sync'` with `extend: true` is what makes Prebid.js call the worker on page views, and that one call carries the other cookies and reflects them too. See [Configure Prebid.js](../../../docs/prebid.md) for `pixelConsent`, `pixelCookieDomain` and the cookie-domain rules.
+- **`unifiedId`** writes `pbjs-unifiedid` (and its consent hash `pbjs-unifiedid_cst`) from page script. Don't set `refreshInSeconds` on it for this (see [How Prebid.js writes it](#how-prebidjs-writes-pbjs-unifiedid)).
+- **`liveIntentId`** runs LiveConnect, which writes `_lc2_fpi` from page script on your registrable domain. LiveConnect keeps its own resolved ID in `_li_pbid`; the cookie you reflect is `_lc2_fpi`, not `_li_pbid`.
+- **Watch LiveIntent under GDPR.** Where GDPR applies, LiveConnect stores and sends nothing, and the LiveIntent User ID module's callback **never completes**: `pbjs.getUserIdsAsync()` doesn't resolve, and every auction waits its full `auctionDelay` (300 ms above). This is a real gotcha, not a SharedID Edge one — there's nothing for `reflect` to do, since there's no cookie. Load `liveIntentId` only where GDPR doesn't apply (as the demo page does), or keep `auctionDelay` low enough to absorb the wait. See [Make LiveIntent's first-party ID sticky](#make-liveintents-first-party-id-sticky).
+
+### 2. The `reflect` config
+
+List all the ID cookies in one `reflect` block (`SID_MODULE_CONFIG`, in `packages/adapters/cloudflare/wrangler.jsonc` or your platform's environment). This is the configuration the demo ships:
+
+```json
+{
+  "reflect": {
+    "cookies": [
+      { "name": "pbjs-unifiedid", "maxAgeDays": 365, "domain": "host-only", "httpOnly": false, "restore": true },
+      { "name": "pbjs-unifiedid_cst", "maxAgeDays": 365, "domain": "host-only", "httpOnly": false, "restore": true },
+      { "name": "_lc2_fpi", "maxAgeDays": 400, "httpOnly": false, "restore": true, "prefer": "backup" },
+      { "name": "_lc2_fpi_meta", "maxAgeDays": 400, "httpOnly": false, "restore": true }
+    ]
+  }
+}
+```
+
+As the escaped variable:
+
+```jsonc
+"vars": {
+  "SID_MODULES": "reflect",
+  "SID_MODULE_CONFIG": "{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_lc2_fpi\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true,\"prefer\":\"backup\"},{\"name\":\"_lc2_fpi_meta\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true}]}}"
+}
+```
+
+Line by line:
+
+- **`pbjs-unifiedid` and `pbjs-unifiedid_cst`:** both, host-only, `restore`. The consent hash matters — if Safari drops it, Prebid.js treats consent as changed and rewrites the ID from script, undoing the fix. One year (`maxAgeDays: 365`). See [Unified ID](#make-prebidjss-unified-id-sticky-and-server-set).
+- **`_lc2_fpi`:** no `domain`, so it gets `SID_COOKIE_DOMAIN`'s domain — your registrable domain, which is where LiveConnect writes it (and what SharedID needs anyway). `prefer: "backup"` keeps the saved ID over a new one LiveConnect mints after a deletion. 400 days (`maxAgeDays: 400`, the browser cap). See [LiveIntent](#make-liveintents-first-party-id-sticky).
+- **`_lc2_fpi_meta`:** LiveConnect's companion record for `_lc2_fpi`; keep it alongside so the two stay together.
+
+**Sync caching.** With the default `SID_SYNC_CACHE_SECONDS` (a day), the browser caches each `/_sid/sync` response, so Prebid.js's pixel runs the worker — and re-sets these cookies server-set — about once a day per browser, not on every page view. LiveConnect and the User ID module rewrite their cookies from script on the page views in between, which flips them back to script-set until the next worker call. That's still enough to beat Safari's 7-day cap, since the worker re-sets them well inside a week and the `HttpOnly` [keeper](#the-keeper-cookie) restores any it does drop (see [When it runs](#when-it-runs-_sidsync-and-_sidv1)). To re-set them server-set on **every** page view instead — which is what the [live demo](https://e2e.sharedid.dev/demo/) does, and what makes the two-page check below show a fresh `Set-Cookie` without disabling the cache — add `SID_SYNC_CACHE_SECONDS: "0"`, at the cost of one worker request per page view.
+
+**The domain rule.** A cookie is set with the same `Domain` the script that wrote it used, or the browser keeps two copies and your scripts may read the wrong one (see [Match the original cookie's attributes](#match-the-original-cookies-attributes) and [Duplicates](#duplicates)). To find each one: load a page with the config above, open developer tools (Chrome or Edge: Application, Cookies, your site; Safari: Develop, Show Web Inspector, Storage, Cookies) and read the **Domain** column. The User ID module writes `pbjs-unifiedid` **host-only** (`www.example.com`, no leading dot) — `"domain": "host-only"`. LiveConnect writes `_lc2_fpi` on the **registrable domain** (`.example.com`, with a dot; it notes which in the session cookie `_li_dcdm_c`) — matched here by leaving `domain` out so it takes `SID_COOKIE_DOMAIN`. On a host under a public suffix (`*.cloudfront.net`, `*.vercel.app`), both are the host itself.
+
+### 3. Verify it worked
+
+Load two pages (the first visit stores the IDs; the second page view's pixel call is the first to carry them), then, in developer tools:
+
+- **Network:** select the second `/_sid/sync` request (if it says "(disk cache)", tick Disable cache and reload). Its response headers have a `Set-Cookie` for each cookie, with the value the request's `Cookie` header carried and a long `Max-Age` — `31536000` (a year) for `pbjs-unifiedid`, `34560000` (400 days) for `_lc2_fpi` — plus one `Set-Cookie: _sid_keep=…; …; HttpOnly` for the keeper. A server-set cookie is one that arrives in a response header like this, not from `document.cookie`.
+- **Application (Storage in Safari), Cookies:** exactly one cookie of each name (two means the `domain` doesn't match — see [Duplicates](#duplicates)), each **Expires** a year or 400 days out rather than 7 or 30 days, and the value unchanged. `_sid_keep` is there with **HttpOnly** ticked. In code, `cookieStore.get('pbjs-unifiedid')` reports the same far-off `expires`.
+- **The demo panel:** on [e2e.sharedid.dev/demo](https://e2e.sharedid.dev/demo/), open a deployment and the panel shows, with green checks, the cookie the server set, how long your browser will keep it, and the ID Prebid.js puts into bid requests. Its LiveIntent row has a "delete and reload" that proves the saved value comes back.
+- **Real Safari, the point of all this:** come back after more than 7 days. The same `pbjs-unifiedid` and `_lc2_fpi` are still there, their expiry still far off. A script-set cookie would have been capped at 7 days and gone; a server-set one from your own domain isn't, which is what you've just confirmed.
+
+### 4. Known caveats
+
+Two things don't fully resolve here, both documented in the per-cookie sections — cross-linked, not repeated:
+
+- **Unified ID is rewritten from script when it's re-fetched,** even when the ID is unchanged (a consent change, a missing `_cst`/`_last`, `refreshInSeconds`), so between those events the cookie is script-set until the next page view's pixel call. The fix that makes the module write only the bookkeeping for an unchanged ID is [prebid/Prebid.js#16367](https://github.com/prebid/Prebid.js/pull/16367) (pending); until it ships, keep `pbjs-unifiedid_cst` reflected (above) and expect a new Unified ID when the visitor's consent changes. See [How Prebid.js writes `pbjs-unifiedid`](#how-prebidjs-writes-pbjs-unifiedid).
+- **LiveIntent does nothing under GDPR** (step 1): no `_lc2_fpi` to reflect, and the User ID callback never resolves. See [Make LiveIntent's first-party ID sticky](#make-liveintents-first-party-id-sticky).
+
 ## Make Prebid.js's Unified ID sticky and server-set
 
 **The problem.** Prebid.js's [Unified ID module](https://docs.prebid.org/dev-docs/modules/userid-submodules/unified.html) (`unifiedIdSystem`) fetches The Trade Desk's ID and the User ID module stores it with `document.cookie`, in the cookie `storage.name` names (`pbjs-unifiedid` below), with its consent hash in `pbjs-unifiedid_cst`. In Safari, a cookie written by script lasts at most 7 days, however long `storage.expires` asks for. A visitor who comes back after 8 days has no stored ID, so Prebid.js fetches one again, and without The Trade Desk's third-party cookie (which Safari blocks) that's usually a new one: they look like a new user to the bidders that use it.
@@ -187,6 +281,32 @@ What the [browser tests](../../../e2e/AGENTS.md) record (Prebid.js 11.53.0, the 
   Its fetch answers after the pixel call, so on that page view its write comes after the worker's `Set-Cookie`, and the cookie is script-set until the next page view's pixel call sets it from the server again. If the visitor doesn't come back within Safari's 7 days, it's lost. With The Trade Desk's real endpoint, the fetch may also return a **different** ID, which then replaces the stored one (with the default `prefer`, the browser's value wins). `restore` doesn't change that: the pixel call restores the old value first, and Prebid.js's later write replaces it.
 
 So keep `pbjs-unifiedid_cst` server-set (above), don't use `refreshInSeconds` with it, and expect a new Unified ID when the visitor's consent changes. The rewrite of an **unchanged** ID goes away with [prebid/Prebid.js#16367](https://github.com/prebid/Prebid.js/pull/16367) (pending), in a future Prebid.js release: the User ID module then writes only `_cst` and `_last` when the fetched ID equals the stored one, so a server-set `pbjs-unifiedid` keeps its expiry (a genuinely new ID is still written).
+
+## Make LiveIntent's first-party ID sticky
+
+**The problem.** Prebid.js's [LiveIntent module](https://docs.prebid.org/dev-docs/modules/userid-submodules/liveintent.html) (`liveIntentIdSystem`) runs LiveIntent's LiveConnect, which keeps a first-party ID in the cookie `_lc2_fpi` (`<domain hash>--<ULID>`), written with `document.cookie` on the highest domain it can (the registrable domain, such as `.example.com`; it remembers which in the session cookie `_li_dcdm_c`), with a 730-day expiry. Safari caps it at 7 days. A visitor who comes back after 8 days gets a new `_lc2_fpi`.
+
+**The fix.** Have the worker set `_lc2_fpi` from your own domain on Prebid.js's pixel call, keep a backup of it, and prefer the backup to a new ID:
+
+```json
+{
+  "reflect": {
+    "cookies": [
+      { "name": "_lc2_fpi", "maxAgeDays": 400, "httpOnly": false, "restore": true, "prefer": "backup" },
+      { "name": "_lc2_fpi_meta", "maxAgeDays": 400, "httpOnly": false, "restore": true }
+    ]
+  }
+}
+```
+
+- **No `domain`:** the cookie then gets `SID_COOKIE_DOMAIN`'s domain, which is where LiveConnect writes it when `SID_COOKIE_DOMAIN` is your registrable domain (as Prebid.js needs for SharedID). On a host under a public suffix (`*.cloudfront.net`, `*.vercel.app`), both are the host itself. Check one `_lc2_fpi` in the developer tools, with the Domain `_li_dcdm_c` holds.
+- **`maxAgeDays: 400`:** the most this module sets, since browsers cap a cookie's lifetime at 400 days (Chrome and Firefox also cap LiveConnect's own 730).
+- **`prefer: "backup"`:** when `_lc2_fpi` is gone (Safari's cap, or a cleaner that leaves the `HttpOnly` [keeper](#the-keeper-cookie)), LiveConnect mints a new ID before Prebid.js's pixel call, so the call carries the new one. With `"backup"`, the worker sets the saved ID over it, and from the next page view LiveConnect reads the old ID again. LiveConnect never changes `_lc2_fpi` on purpose.
+- **`_lc2_fpi_meta`:** LiveConnect 7.2 records when it wrote `_lc2_fpi` in `_lc2_fpi_meta` (`{"w":<time>}`) and rewrites both from page script when that record is missing or older than the one in local storage. Keep it in the list, so where it's written it's kept with the ID. In the [browser tests](../../../e2e/AGENTS.md), with Prebid.js 11.53.0's bundle, LiveConnect never wrote it.
+- **Where GDPR applies, LiveConnect stores nothing** (its privacy mode: no `_lc2_fpi`, and no requests), so there's nothing to reflect. Its ID request isn't made either, so the User ID module's callback for it never completes: `pbjs.getUserIdsAsync()` doesn't resolve, and an auction waits its full `auctionDelay`. The [browser tests](../../../e2e/AGENTS.md) record it.
+- The module's `liCollectConfig.fpiExpirationDays` setting doesn't change the cookie's lifetime with LiveConnect 7.2.
+
+**How LiveConnect writes it.** In the browser tests (Prebid.js 11.54.0, Chromium, Firefox and WebKit), LiveConnect writes `_lc2_fpi` from page script on **every** page view, with the same value, while Prebid.js's User ID module starts, so before the pixel call: the call carries it, and the worker's `Set-Cookie` lands last. Every page view ends with the cookie server-set, for 400 days, which is what Safari keeps. No change to Prebid.js or LiveConnect is needed for this.
 
 ## Duplicates
 

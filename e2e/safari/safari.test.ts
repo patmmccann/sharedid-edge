@@ -17,6 +17,13 @@ const COOKIE_DOMAIN = live === undefined ? 'sharedid.test' : process.env['E2E_CO
 const DAY = 86_400;
 const UUID = /^[0-9a-f-]{36}$/;
 
+// Upper bounds so a hung Safari session (a page load, safaridriver or a WebDriver call that never returns) fails
+// fast, naming the step, instead of running into the job's timeout with no log. A test normally takes seconds.
+const TEST_TIMEOUT_MS = 120_000;
+const HOOK_TIMEOUT_MS = 60_000;
+const PAGE_LOAD_TIMEOUT_MS = 30_000;
+const SCRIPT_TIMEOUT_MS = 15_000;
+
 let server: ChildProcess | undefined;
 let driver: WebDriver;
 
@@ -134,7 +141,7 @@ async function clearScriptCookie(): Promise<void> {
 
 before(async () => {
   if (live === undefined) server = await startServer();
-});
+}, { timeout: HOOK_TIMEOUT_MS });
 
 after(() => {
   server?.kill();
@@ -144,18 +151,19 @@ after(() => {
 // _pubcid_sv from one visit to the next, so the endpoint restored an earlier test's id.
 beforeEach(async () => {
   driver = await new Builder().forBrowser('safari').build();
+  await driver.manage().setTimeouts({ pageLoad: PAGE_LOAD_TIMEOUT_MS, script: SCRIPT_TIMEOUT_MS });
   const caps = await driver.getCapabilities();
   console.log(`Safari ${String(caps.get('browserVersion'))} on ${String(caps.get('platformName'))}, against ${BASE}`);
   await driver.get(new URL('/tcf.js', BASE).href);
   await driver.manage().deleteAllCookies();
   assert.deepEqual((await cookies()).map(c => c.name), []);
-});
+}, { timeout: HOOK_TIMEOUT_MS });
 
 afterEach(async () => {
   await driver.quit();
-});
+}, { timeout: HOOK_TIMEOUT_MS });
 
-test('a first visit gets a long-lived server-set _pubcid and its HttpOnly copy, one of each, on the cookie domain', async () => {
+test('a first visit gets a long-lived server-set _pubcid and its HttpOnly copy, one of each, on the cookie domain', { timeout: TEST_TIMEOUT_MS }, async () => {
   await visit();
   const minted = await mintedId();
   assert.match(minted ?? '', UUID);
@@ -185,7 +193,7 @@ test('a first visit gets a long-lived server-set _pubcid and its HttpOnly copy, 
   assert.match((await cookie('euconsent-v2'))?.value ?? '', /^CQ/);
 });
 
-test('a capped or cleared script cookie is restored from the server-only copy', async () => {
+test('a capped or cleared script cookie is restored from the server-only copy', { timeout: TEST_TIMEOUT_MS }, async () => {
   await visit();
   const first = (await poll(() => cookie('_pubcid'), c => c !== undefined))?.value;
   assert.match(first ?? '', UUID);
@@ -212,7 +220,7 @@ test('a capped or cleared script cookie is restored from the server-only copy', 
   assert.equal((await cookie('_pubcid'))?.value, first);
 });
 
-test('without purpose 1 consent, neither Prebid.js nor the endpoint stores an id, and existing ones are deleted', async () => {
+test('without purpose 1 consent, neither Prebid.js nor the endpoint stores an id, and existing ones are deleted', { timeout: TEST_TIMEOUT_MS }, async () => {
   // An earlier visit with consent leaves the ID cookies.
   await visit();
   await poll(() => cookie('_pubcid_sv'), c => c !== undefined);
@@ -236,7 +244,7 @@ test('without purpose 1 consent, neither Prebid.js nor the endpoint stores an id
   assert.equal(await cookie('_pubcid_sv'), undefined);
 });
 
-test('with pixelConsent and no euconsent-v2 cookie, the endpoint decides with the TC string the sync carries', async () => {
+test('with pixelConsent and no euconsent-v2 cookie, the endpoint decides with the TC string the sync carries', { timeout: TEST_TIMEOUT_MS }, async () => {
   // The CMP keeps the TC string out of cookies; Prebid.js sends it with the sync, after id.
   await visit('/?tcfCookie=none');
   assert.equal(await cookie('euconsent-v2'), undefined);
@@ -256,7 +264,7 @@ test('with pixelConsent and no euconsent-v2 cookie, the endpoint decides with th
   assert.equal(await poll(() => cookie('_pubcid'), c => c === undefined), undefined);
 });
 
-test('where GDPR doesn\'t apply (static consent data, no TC string), everything works', async () => {
+test('where GDPR doesn\'t apply (static consent data, no TC string), everything works', { timeout: TEST_TIMEOUT_MS }, async () => {
   await visit('/?consent=notApplicable');
   assert.equal(await poll(gdprApplies, v => v !== null), false);
   assert.equal(await cookie('euconsent-v2'), undefined);

@@ -14,7 +14,7 @@
 //     (ortb2.device.ext.traffic), each grey where the module isn't on, and encrypted-ip's eip: well formed, not shown;
 //   - the HttpOnly recovery copy, on demand: "Delete _pubcid" deletes the script-readable cookie, as Safari's cap would,
 //     and asks /_sid/v1 again, which should restore the same id from _pubcid_sv (X-SharedID-Source: recovery);
-//   - the reflect and clickid modules, from cookies alone: Prebid.js's Unified ID, pbjs-unifiedid, server-set for a
+//   - the reflect and clickid modules, from cookies alone: Prebid.js's Unified ID, pbjs-unifiedid, and LiveIntent's _lc2_fpi (outside GDPR), server-set for a
 //     year and back after "Delete pbjs-unifiedid and reload", and a landing page's ?gclid= kept in _sid_gclid. Their controls reload the page,
 //     so Prebid.js's pixel call is still the only request.
 //
@@ -110,6 +110,7 @@
     ['id5', 'ID5 ID (server-to-server)'],
     ['intentiq', 'IntentIQ ID (server-to-server)'],
     ['reflect', 'Unified ID (pbjs-unifiedid), kept by the reflect module'],
+    ['liveintent', 'LiveIntent (_lc2_fpi), kept by the reflect module'],
     ['clickid', 'An ad click ID kept by the clickid module'],
     ['device', 'Device data (the ua module)'],
     ['bot', 'Bot verdict (the bot and ua modules)'],
@@ -625,13 +626,72 @@
     });
   }
 
+  // LiveIntent: Prebid.js's LiveIntent module runs LiveConnect, which writes its first-party ID, _lc2_fpi, from page
+  // script on every page view, before Prebid.js's pixel call (its identity resolution and collector are stubs beside
+  // the page: nothing goes to LiveIntent). The worker sets it again on that call, for 400 days, with an HttpOnly backup
+  // it prefers to a new ID LiveConnect mints when the cookie is gone. Where GDPR applies, LiveConnect stores nothing.
+  // "Delete _lc2_fpi and reload" reloads with ?liveIntentWas=<ID>: the pixel call should bring that ID back.
+  var LIVEINTENT_ID = '_lc2_fpi';
+
+  function liveIntentCheck() {
+    var was = params.get('liveIntentWas');
+    var consent = params.get('consent');
+    var about = ['Prebid.js\u2019s LiveIntent module runs LiveConnect, which writes its first-party ID, ', code(LIVEINTENT_ID),
+      ', from page script on every page view, just before Prebid.js\u2019s ', code(SID + '/sync'),
+      ' call; Safari keeps such cookies for 7 days at most. The worker sets it again on that call, for 400 days, with an HttpOnly backup. '];
+    if (params.get('liveIntent') === 'off') {
+      report('liveintent', 'info', 'LiveIntent: not on this page view', about.concat(['This page view leaves the module out (', code('?liveIntent=off'), ').']));
+      return Promise.resolve();
+    }
+    if (consent !== 'notApplicable' && consent !== 'none') {
+      var outside = el('a', { id: 'sid-liveintent-outside', href: withParams({ consent: 'notApplicable', liveIntentWas: null }), text: 'Reload as a visitor GDPR doesn\u2019t apply to' });
+      report('liveintent', 'info', 'LiveIntent: nothing stored where GDPR applies', about.concat([
+        'Where GDPR applies, LiveConnect stores and sends nothing (its privacy mode), so this page loads it only where GDPR doesn\u2019t apply. ', el('br'), outside
+      ]));
+      return Promise.resolve();
+    }
+    var restore = button('Delete _lc2_fpi and reload', function () {
+      var value = readCookie(LIVEINTENT_ID);
+      deleteCookie(LIVEINTENT_ID);
+      location.assign(withParams({ liveIntentWas: value === undefined ? null : decodeURIComponent(value) }));
+    });
+    restore.id = 'sid-liveintent-delete';
+    var expected = was === null ? undefined : encodeURIComponent(was);
+    return wait(function () {
+      var value = readCookie(LIVEINTENT_ID);
+      return expected === undefined ? value !== undefined : value === expected;
+    }, 3000).then(function () {
+      return storedCookie(LIVEINTENT_ID);
+    }).then(function (cookie) {
+      var value = readCookie(LIVEINTENT_ID);
+      var left = daysLeft(cookie);
+      var kept = left === undefined
+        ? ['This browser doesn\u2019t show cookie expiry to page script (the Cookie Store API' +
+          (location.protocol === 'https:' ? '' : ', which needs https') + '); the worker sets it with ', code('Max-Age=34560000'), '. ']
+        : ['Your browser will keep it for ' + left + ' days. '];
+      var now = ['Now: ', code(LIVEINTENT_ID + '=' + String(value)), '. '];
+      if (value === undefined) {
+        report('liveintent', was === null ? 'info' : 'fail', was === null ? 'No LiveIntent ID on this page view' : '_lc2_fpi didn\u2019t come back', about.concat([el('br'), restore]));
+      } else if (was !== null) {
+        var same = value === expected;
+        report('liveintent', same ? 'pass' : 'fail', same ? 'The worker brought _lc2_fpi back, with the same ID' : '_lc2_fpi came back with another ID', about.concat([
+          'You deleted it, with ', code(was), ', and reloaded. LiveConnect minted a new ID before the pixel call; the worker set the saved one over it. '
+        ], now, kept, [el('br'), restore]));
+      } else if (left !== undefined && left > 300) {
+        report('liveintent', 'pass', 'The server keeps _lc2_fpi for ' + left + ' days', about.concat(now, kept, [el('br'), restore]));
+      } else {
+        report('liveintent', 'info', '_lc2_fpi is here: delete it to see it come back', about.concat(now, kept, [el('br'), restore]));
+      }
+    });
+  }
+
   // clickid: a landing page's ?gclid=, read from the pixel call's Referer, kept in a server-set _sid_gclid
   // (<seconds>.<gclid>) for 90 days. The "try it" link reloads the page with a made-up click ID.
   function clickidCheck() {
     var gclid = params.get('gclid');
     var tryIt = el('a', {
       id: 'sid-gclid-try',
-      href: withParams({ gclid: 'demo-' + Math.random().toString(36).slice(2, 10), unifiedIdWas: null }),
+      href: withParams({ gclid: 'demo-' + Math.random().toString(36).slice(2, 10), unifiedIdWas: null, liveIntentWas: null }),
       text: 'Try it: reload this page as an ad click\u2019s landing page, with ?gclid=demo-\u2026'
     });
     function clickId(value) { return value === undefined ? undefined : decodeURIComponent(value).replace(/^[0-9]+\./, ''); }
@@ -678,7 +738,7 @@
         var why = optedOut ? 'You opted out (_pubcid_optout), so Prebid.js stores no ID.'
           : consent === 'denied' ? 'This page view denies consent (?consent=denied), so Prebid.js stores no ID.' : '';
         report('sync', why ? 'info' : 'fail', 'Prebid.js didn\u2019t call ' + SID + '/sync', [why || 'No pixelUrl request within 15 seconds.']);
-        ['cookie', 'same-id', 'eids', 'lifetime', 'worker', 'recovery', 'modules', 'id5', 'intentiq', 'reflect', 'clickid', 'device', 'bot', 'eip'].forEach(function (name) {
+        ['cookie', 'same-id', 'eids', 'lifetime', 'worker', 'recovery', 'modules', 'id5', 'intentiq', 'reflect', 'liveintent', 'clickid', 'device', 'bot', 'eip'].forEach(function (name) {
           report(name, 'info', rows[name].querySelector('.sid-title').textContent.replace(/[:\u2026]+$/, '') + ': not checked', []);
         });
         return undefined;
@@ -719,7 +779,7 @@
       report('eids', eidId !== undefined && eidId === cookieId ? 'pass' : 'fail', eidId === cookieId ? 'The ID goes into every bid request' : 'The ID isn\u2019t in the bid request EIDs', [
         'Prebid.js adds these EIDs to every bid request, as ', code('ortb2.user.ext.eids'), ' (', code('pbjs.getUserIdsAsEids()'), '):', json(eids)
       ]);
-      var checks = [lifetime(), reflectCheck(), clickidCheck()];
+      var checks = [lifetime(), reflectCheck(), liveIntentCheck(), clickidCheck()];
       if (automated) {
         report('worker', 'info', 'What the worker says: not asked', [
           'Under automation the page sends nothing of its own to the endpoint. ', button('Ask the worker', function () { void workerChecks(cookieId); })

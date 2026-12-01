@@ -48,6 +48,9 @@ function e2eSite(cookieDomain) {
           // Prebid.js's Unified ID and its consent hash, host-only, as the User ID module writes them.
           { name: 'pbjs-unifiedid', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true },
           { name: 'pbjs-unifiedid_cst', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true },
+          // LiveIntent's first-party ID (LiveConnect writes it on the cookie domain), the saved one winning over a new one.
+          { name: '_lc2_fpi', maxAgeDays: 400, httpOnly: false, restore: true, prefer: 'backup' },
+          { name: '_lc2_fpi_meta', maxAgeDays: 400, httpOnly: false, restore: true },
           { name: '_ga', maxAgeDays: 400, restore: true }
         ]
       }
