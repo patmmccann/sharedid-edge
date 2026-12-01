@@ -1,0 +1,58 @@
+{
+  "name": "@sharedid-edge/module-intentiq",
+  "version": "0.1.0",
+  "description": "SharedID Edge module: IntentIQ's IDs, fetched server-to-server from IntentIQ with your own partner token. Opt-in; sends the client IP, user agent, site and SharedID to IntentIQ",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "attw": "attw --pack . --profile esm-only --quiet || attw --pack . --profile esm-only"
+  },
+  "dependencies": {
+    "@sharedid-edge/core": "0.1.0",
+    "@sharedid-edge/module-gpp": "0.1.0",
+    "@sharedid-edge/module-ip": "0.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patmmccann/sharedid-edge.git",
+    "directory": "packages/vendor-modules/intentiq"
+  },
+  "sharedidEdge": {
+    "kind": "module",
+    "name": "intentiq",
+    "title": "IntentIQ IDs, fetched server-to-server",
+    "summary": "IntentIQ's EIDs, fetched from IntentIQ by the worker with your own partner token and the SharedID as a first-party ID, cached in an `HttpOnly` cookie; nothing without IntentIQ's TCF vendor consent where GDPR applies, or on opt-out, GPC, COPPA or a US opt-out. Off unless you turn it on",
+    "export": "intentiqModule",
+    "network": [
+      "be-api-s2s.intentiq.com",
+      "be-api-s2s-gdpr.intentiq.com",
+      "be-api-s2s-apac.intentiq.com"
+    ],
+    "forwards": [
+      "be-api-s2s.intentiq.com",
+      "be-api-s2s-gdpr.intentiq.com",
+      "be-api-s2s-apac.intentiq.com"
+    ],
+    "settings": "`region` (`us`, `eu` or `apac`), `timeoutMs`, `domain`, `idtype`, `cacheSeconds`; secret: `partner` (**required**, in `SID_MODULE_SECRETS`)",
+    "routes": [
+      "v1",
+      "sync"
+    ]
+  }
+}

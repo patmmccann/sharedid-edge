@@ -137,6 +137,7 @@ Exports:
 - `parseIp`, `formatIpv4`, `formatIpv6` (RFC 5952)
 - `omissionReason(consent)` (the consent rules: core's `preciseLocationDenial`, which the `geo` module also uses for its precise fields)
 - `deviceFields(ip)` (the OpenRTB mapping)
+- `isRoutableIp(ip)` and `routableClientAddress(platform, consent)` (a routable public address that consent allows, in `deviceFields`' shape, for the vendor modules that send it to their vendor: [`id5`](../../vendor-modules/id5/README.md), [`intentiq`](../../vendor-modules/intentiq/README.md))
 
 ## Troubleshooting
 

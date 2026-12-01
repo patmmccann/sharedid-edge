@@ -1,5 +1,5 @@
 // Test site: serves a page that loads unmodified Prebid.js (a bundle of the npm package's chunks, bundle-prebid.ts), and answers
-// /_sid/* with SharedID Edge (the built core package and the reflect, clickid, gpp, id5, ua and bot modules), on one origin, as a publisher's CDN would.
+// /_sid/* with SharedID Edge (the built core package and the reflect, clickid, gpp, id5, intentiq, ua and bot modules), on one origin, as a publisher's CDN would.
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
@@ -12,6 +12,7 @@ import { gppModule } from '../packages/modules/gpp/dist/index.js';
 import { reflectModule } from '../packages/modules/reflect/dist/index.js';
 import { uaModule } from '../packages/modules/ua/dist/index.js';
 import { id5Module } from '../packages/vendor-modules/id5/dist/index.js';
+import { intentiqModule } from '../packages/vendor-modules/intentiq/dist/index.js';
 
 // The live test site's files (site/public): the page, its scripts, the demo (demo/) and the Prebid.js bundle
 // bundle-prebid.ts builds into prebid/ (Playwright's webServer command runs it first).
@@ -43,7 +44,16 @@ const id5Stub: ForwardFetch = async request => {
     cache_control: { max_age_sec: 7200 }
   });
 };
-// Every local visitor connects from 127.0.0.1, which the id5 module never sends. This address stands in for the one a
+// The intentiq vendor module the same way: a stub of IntentIQ's ProfilesEngineServlet in this process, answering with one
+// EID, IIQ*e2e-stub, and a two-hour cttl. The partner token is made up. What the stub receives is checked by the module's
+// unit tests and the conformance suite (conformance/src/intentiq-checks.ts).
+const IIQ_HOSTS = new Set(['be-api-s2s.intentiq.com', 'be-api-s2s-gdpr.intentiq.com', 'be-api-s2s-apac.intentiq.com']);
+const intentiqStub: ForwardFetch = request => {
+  if (!IIQ_HOSTS.has(new URL(request.url).hostname)) return Promise.resolve(new Response(null, { status: 404 }));
+  return Promise.resolve(Response.json({ data: { eids: [{ source: 'intentiq.com', uids: [{ id: 'IIQ*e2e-stub', atype: 1 }] }] }, cttl: 7_200_000, tc: 41 }));
+};
+const vendorStubs: ForwardFetch = request => (IIQ_HOSTS.has(new URL(request.url).hostname) ? intentiqStub(request) : id5Stub(request));
+// Every local visitor connects from 127.0.0.1, which the id5 and intentiq modules never send. This address stands in for the one a
 // CDN would report for the visitor (a routable one, as in the conformance cases), for the main site only.
 const PLATFORM: PlatformInfo = { clientIp: '203.0.114.7' };
 /** The encrypted-ip recipient, a made-up Prebid Server host, as on the live deployments (scripts/encrypted-ip-test-key.mjs). */
@@ -55,9 +65,9 @@ const handler = createHandler({
     // writes _pubcid on sharedid.test, so the endpoint does too, as on the live site with sharedid.dev.
     SID_COOKIE_DOMAIN: 'sharedid.test',
     SID_SYNC_CACHE_SECONDS: '0',
-    SID_MODULES: 'reflect,clickid,gpp,id5,ua,bot,encrypted-ip',
+    SID_MODULES: 'reflect,clickid,gpp,id5,intentiq,ua,bot,encrypted-ip',
     SID_SKIP_BOTS: 'declared',
-    // id5 waits up to 300 ms for ID5 (here, the stub), so the module time limit is above it.
+    // id5 and intentiq wait up to 300 ms for their vendor (here, the stubs), so the module time limit is above it.
     SID_MODULE_TIMEOUT_MS: '1000',
     // Prebid.js's Unified ID cookie as the reflect README's walkthrough configures it: host-only, as the User ID module
     // writes it, readable by script, and restored from the keeper; and its consent hash, pbjs-unifiedid_cst, which the
@@ -68,12 +78,15 @@ const handler = createHandler({
       reflect: { cookies: [{ name: 'pbjs-unifiedid', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: 'pbjs-unifiedid_cst', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: '_lc2_fpi', maxAgeDays: 400, httpOnly: false, restore: true, prefer: 'backup' }, { name: '_lc2_fpi_meta', maxAgeDays: 400, httpOnly: false, restore: true }, { name: '_ga', maxAgeDays: 400, restore: true }] },
       // ID5's test partner, and the cache cookie on the cookie domain.
       id5: { partner: 173, domain: 'sharedid.test' },
+      // The cache cookie on the cookie domain; the partner token is in SID_MODULE_SECRETS, below.
+      intentiq: { domain: 'sharedid.test' },
       bot: { missingHeaders: true },
       'encrypted-ip': { pbs: { [EIP_RECIPIENT]: { key: { keys: [{ kty: 'OKP', crv: 'X25519', kid: 'rfc9180', x: 'OUjP4K0d22ldeA5ZB3GV2mxWUGsCcyl5SrAryoCBXE0' }] } } } }
-    })
+    }),
+    SID_MODULE_SECRETS: JSON.stringify({ intentiq: { partner: 'e2e-test-token' } })
   }),
-  modules: [reflectModule, clickIdModule, gppModule, id5Module, uaModule, botModule, encryptedIpModule],
-  forwardFetch: id5Stub
+  modules: [reflectModule, clickIdModule, gppModule, id5Module, intentiqModule, uaModule, botModule, encryptedIpModule],
+  forwardFetch: vendorStubs
 });
 
 // SID_COOKIE_DOMAIN=auto and the fixed settings beside it (tests/cookie-domain-auto.spec.ts), each on its own site, local

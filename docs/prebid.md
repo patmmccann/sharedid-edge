@@ -65,6 +65,25 @@ fetch('/_sid/v1', { credentials: 'include' })
 
 To read `/_sid/v1` from a page on another origin, list that origin in `SID_ALLOWED_ORIGINS` (see [Responses](responses.md#get-_sidv1-the-id-and-the-modules-output)).
 
+## IDs from vendor modules: `eids`
+
+Vendor modules that fetch an ID server-to-server, [`id5`](../packages/vendor-modules/id5/README.md) and [`intentiq`](../packages/vendor-modules/intentiq/README.md), put it in the payload's `eids`, in OpenRTB's `user.ext.eids` shape, next to the SharedID's own `pubcid.org` EID. Prebid.js's SharedID module already sends `pubcid.org`; pass the others to Prebid.js as first-party data, so every bidder gets them in `user.ext.eids`:
+
+```js
+fetch('/_sid/v1', { credentials: 'include' })
+  .then(response => response.json())
+  .then(payload => {
+    const eids = (payload.eids || []).filter(eid => eid.source !== 'pubcid.org');
+    pbjs.que.push(() => {
+      if (payload.ortb2) pbjs.mergeConfig({ ortb2: payload.ortb2 });
+      if (eids.length > 0) pbjs.mergeConfig({ ortb2: { user: { ext: { eids } } } });
+    });
+  })
+  .catch(() => {});
+```
+
+Make the call before the auction starts (or delay the auction for it, as with any other first-party data), and keep the vendor's own Prebid.js User ID submodule off for the same vendor, or bidders may get its IDs twice. The worker caches each vendor's answer in the visitor's own `HttpOnly` cookie, so most page views answer without a call to the vendor.
+
 ## Encrypted client IP: Google Publisher Tag and Prebid Server
 
 The opt-in [`encrypted-ip` module](../packages/modules/encrypted-ip/README.md) returns the visitor's IP address encrypted (HPKE, [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180)) to each recipient you configure, in the payload's `eip`, not in `ortb2`: every bidder gets `ortb2`, and each value is for one recipient only.
