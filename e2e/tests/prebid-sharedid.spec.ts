@@ -1106,6 +1106,34 @@ test('the demo\'s AWS tile turns red when its EU visitor fails', async ({ page }
   // The Lambda@Edge jobs aren't this tile's: with only them failing, it would pass.
 });
 
+test('a demo tile isn\'t red for a cancelled job: it shows the latest run that ran its tests', async ({ page }) => {
+  test.skip(LIVE, 'the demo\'s tiles are checked once, locally');
+  const safari = (conclusion: string): { name: string, conclusion: string } => ({ name: 'Prebid.js end to end (real Safari, macOS)', conclusion });
+  let latest = 'cancelled';
+  let previous = 'success';
+  await page.route('https://api.github.com/**', route => {
+    const url = route.request().url();
+    const run = (id: number): object => ({ id, updated_at: new Date().toISOString(), html_url: 'https://github.com/', event: 'push', head_sha: '0123456789abcdef' });
+    const body = url.includes('/workflows/')
+      ? { workflow_runs: [run(1), run(2)] }
+      : { jobs: [safari(url.includes('/runs/1/') ? latest : previous)] };
+    return route.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto('/demo/');
+  const tile = page.locator('.tile[data-workflow="ci.yml"]');
+  // The latest run's Safari job never got a runner and was cancelled: the run before it passed.
+  await expect(tile).toHaveAttribute('data-status', 'pass');
+  await expect(tile).toContainText('newer runs skipped or cancelled them');
+  // Cancelled in every run it looks at: grey, not red.
+  previous = 'cancelled';
+  await tile.getByRole('link', { name: 'Check again' }).click();
+  await expect(tile).toHaveAttribute('data-status', 'info');
+  // A real failure in the latest run still turns it red.
+  latest = 'failure';
+  await tile.getByRole('link', { name: 'Check again' }).click();
+  await expect(tile).toHaveAttribute('data-status', 'fail');
+});
+
 test('a demo tile says when it last checked, and "Check again" skips the cache', async ({ page }) => {
   test.skip(LIVE, 'the demo\'s tiles are checked once, locally');
   let eu = 'failure';
