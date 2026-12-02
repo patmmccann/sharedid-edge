@@ -103,13 +103,13 @@ describe('MmdbReader', () => {
 
   it('decodes records, following pointers', () => {
     const reader = new MmdbReader(writeMmdb({ databaseType: 'T', ipVersion: 4, networks: [
-      { network: '10.0.0.0/8', record: { a: 'x', n: 7, big: 2n ** 70n, f: 1.5, yes: true, list: [1, 'two'], bytes: new Uint8Array([1, 2]) } },
-      { network: '11.0.0.0/8', record: { a: 'x', n: 7, big: 2n ** 70n, f: 1.5, yes: true, list: [1, 'two'], bytes: new Uint8Array([1, 2]) } }
+      { network: '10.0.0.0/8', record: { a: 'x', n: 7, huge: 2n ** 70n, f: 1.5, yes: true, list: [1, 'two'], bytes: new Uint8Array([1, 2]) } },
+      { network: '11.0.0.0/8', record: { a: 'x', n: 7, huge: 2n ** 70n, f: 1.5, yes: true, list: [1, 'two'], bytes: new Uint8Array([1, 2]) } }
     ] }));
     const records = [...reader.networks()].flatMap(n => (n.record === undefined ? [] : [reader.record(n.record)]));
     expect(records).toHaveLength(2);
     expect(records[1]).toEqual(records[0]);
-    expect(records[0]).toEqual({ a: 'x', n: 7, big: 2n ** 70n, f: 1.5, yes: true, list: [1, 'two'], bytes: new Uint8Array([1, 2]) });
+    expect(records[0]).toEqual({ a: 'x', n: 7, huge: 2n ** 70n, f: 1.5, yes: true, list: [1, 'two'], bytes: new Uint8Array([1, 2]) });
   });
 
   it('rejects files that are not MMDB', () => {

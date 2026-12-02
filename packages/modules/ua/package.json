@@ -29,8 +29,8 @@
   },
   "dependencies": {
     "@sharedid-edge/core": "0.1.0",
-    "bowser": "^2.15.0",
-    "isbot": "^5.2.3"
+    "bowser": "^2.15.1",
+    "isbot": "^5.2.4"
   },
   "repository": {
     "type": "git",
