@@ -30,7 +30,7 @@
   "dependencies": {
     "@sharedid-edge/core": "0.1.0",
     "bowser": "^2.15.1",
-    "isbot": "^5.2.4"
+    "isbot": "^5.2.5"
   },
   "repository": {
     "type": "git",
