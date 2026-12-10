@@ -283,12 +283,12 @@
         ]));
       }
       modules(answer.body);
-      id5(answer.body, answer.denied);
+      var id5Result = checkId5(answer, 1);
       deviceCheck(answer.body);
       botCheck(answer.body);
       encryptedIpCheck(answer.body);
       if (!answer.denied && id) recoveryReady(id);
-      return answer;
+      return id5Result.then(function () { return answer; });
     }, function (error) {
       report('worker', 'fail', 'The worker didn\u2019t answer', ['GET ' + SID + '/v1 failed: ' + String(error)]);
       report('modules', 'info', 'Edge modules: no answer', []);
@@ -324,6 +324,24 @@
     }
   }
 
+  // An empty result may be a first lookup that timed out. Retry only the ID5 check, using the same consent query and
+  // the browser's current cookies. The worker applies consent on every request and keeps any ID5 opt-out or back-off in
+  // its HttpOnly cache, so a retry never bypasses either. Keep attempts bounded when no answer is available.
+  function checkId5(answer, attempt) {
+    var status = ((answer.body.ext && answer.body.ext.modules) || {}).id5;
+    var eid = (answer.body.eids || []).some(function (e) { return e.source === 'id5-sync.com'; });
+    if (answer.status >= 200 && answer.status < 300 && !answer.denied && status && status.status === 'empty' && status.forwards === true && !eid && attempt < 3) {
+      report('id5', 'pending', 'Waiting for an ID5 ID\u2026', ['No ID5 ID on this attempt; checking again.']);
+      return new Promise(function (resolve) { setTimeout(resolve, 250); }).then(askWorker).then(function (next) {
+        return checkId5(next, attempt + 1);
+      }, function () {
+        report('id5', 'fail', 'Couldn\u2019t check the ID5 ID again', ['The worker did not answer the retry.']);
+      });
+    }
+    id5(answer.body, answer.denied);
+    return Promise.resolve();
+  }
+
   /**
    * The id5 module's row (packages/vendor-modules/id5): grey when the deployment doesn't run it, or this page view's
    * consent rules it out; green with the ID5 EID the worker fetched server-to-server; red only when it runs, consent
@@ -346,7 +364,9 @@
     } else {
       report('id5', 'fail', 'No ID5 ID came back', [
         'The ', code('id5'), ' module runs here and consent allows it, but ', code(SID + '/v1'), ' has no ', code('id5-sync.com'),
-        ' EID. Module status: ', code(report_.status), '.'
+        ' EID. Module status: ', code(report_.status), '. ID5 may have timed out, declined to issue an ID, or returned an unusable answer; ',
+        'the worker may also lack a usable client address. See the ',
+        el('a', { href: 'https://sharedid.dev/vendor-modules/id5#troubleshooting', text: 'ID5 troubleshooting guide' }), '.'
       ]);
     }
   }

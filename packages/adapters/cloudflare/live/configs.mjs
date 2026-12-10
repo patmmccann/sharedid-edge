@@ -57,18 +57,16 @@ function e2eSite(cookieDomain) {
 
 /**
  * e2eSite's settings plus the id5 vendor module, against ID5's real API: partner 173 (ID5's test partner), every
- * browser (no `browsers`), its cache cookie on the cookie domain. One setting differs from the default: `timeoutMs`
- * is 1000, not 300, with the module time limit above it, as the README's "Turning it on" says. A first request opens
- * a new TLS connection to ID5, which took about 350 ms from a test machine (about 100 ms once open); a 300 ms limit
- * abandons it before it's open, so every request starts again and none comes back. The module must be in the build too.
+ * browser (no `browsers`), its cache cookie on the cookie domain. Allow 2000 ms for ID5, with the module time limit
+ * above it: a first request opens a new TLS connection, and its latency can vary. The module must be in the build too.
  */
 function e2eId5Site(cookieDomain) {
   const site = e2eSite(cookieDomain);
   return {
     ...site,
     SID_MODULES: `${site.SID_MODULES},id5`,
-    SID_MODULE_TIMEOUT_MS: '1250',
-    SID_MODULE_CONFIG: { ...site.SID_MODULE_CONFIG, id5: { partner: 173, timeoutMs: 1000 } }
+    SID_MODULE_TIMEOUT_MS: '2500',
+    SID_MODULE_CONFIG: { ...site.SID_MODULE_CONFIG, id5: { partner: 173, timeoutMs: 2000 } }
   };
 }
 
