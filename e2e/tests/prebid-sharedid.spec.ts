@@ -718,19 +718,28 @@ function id5Cache(value: string): Id5Cache {
 }
 
 /**
- * Page views with the panel's /_sid/v1 call until the worker has ID5's answer in its cache cookie, which it sets only
- * when ID5 answered. The stub always answers at once; ID5 itself may take longer than the module's time limit on a page
- * view (the module answers without it and asks again next time), so live it gets up to four page views. Fails when the
- * module reports an error or a timeout, or ID5's answer never comes (no routable client IP, the request refused).
+ * One page view, including the panel's bounded retries when ID5 does not answer on its first attempt. Wait for the
+ * panel's final answer so a live test cannot pass only because a later page view happened to get an ID.
  */
 async function visitUntilId5Answers(page: Page, context: BrowserContext): Promise<{ readonly payload: Id5Payload; readonly cache: Id5Cache; readonly value: string }> {
-  for (let attempt = 1; ; attempt++) {
-    const { payload } = await visitWithWorker(page, '/?checks=1');
+  const responses: Response[] = [];
+  const record = (response: Response): void => {
+    if (new URL(response.url()).pathname === `${SID}/v1`) responses.push(response);
+  };
+  page.on('response', record);
+  try {
+    await visit(page, '/?checks=1');
+    await expect(page.locator('[data-check="id5"]')).toHaveAttribute('data-status', /^(pass|fail|info)$/, { timeout: 15_000 });
+    const response = responses.at(-1);
+    if (response === undefined) throw new Error('the panel did not ask the worker for an ID5 ID');
+    const payload = await response.json() as Id5Payload;
     expect(['ok', 'empty']).toContain(payload.ext?.modules?.id5?.status);
     expect(payload.ext?.modules?.id5?.forwards).toBe(true);
     const value = (await cookie(context, ID5_COOKIE))?.value;
-    if (value !== undefined) return { payload, cache: id5Cache(value), value };
-    if (!REAL_ID5 || attempt === 4) throw new Error(`no answer from ID5 cached in ${ID5_COOKIE} after ${String(attempt)} page views`);
+    if (value === undefined) throw new Error(`no answer from ID5 cached in ${ID5_COOKIE} on this page view`);
+    return { payload, cache: id5Cache(value), value };
+  } finally {
+    page.off('response', record);
   }
 }
 
@@ -781,6 +790,54 @@ test('the ID5 cache cookie is sent back and reused: the next page view gets the 
   expect((await cookie(context, ID5_COOKIE))?.value).toBe(first);
 });
 
+test('the panel retries an empty ID5 answer on the same page, with the sync consent', async ({ page, sid }) => {
+  test.skip(LIVE, 'the delayed answer is simulated against the local ID5 stub');
+  let attempts = 0;
+  await page.route('**/_sid/v1*', async route => {
+    const response = await route.fetch();
+    const payload = await response.json() as Id5Payload;
+    attempts++;
+    if (attempts === 1) {
+      await route.fulfill({ response, json: {
+        ...payload,
+        eids: (payload.eids ?? []).filter(eid => eid.source !== 'id5-sync.com'),
+        ext: { ...payload.ext, modules: { ...payload.ext?.modules, id5: { status: 'empty', forwards: true } } }
+      } });
+    } else {
+      await route.fulfill({ response });
+    }
+  });
+  await visit(page, '/?checks=1');
+  await expect(page.locator('[data-check="id5"]')).toHaveAttribute('data-status', 'pass');
+  expect(attempts).toBe(2);
+  const requests = await sid.requests();
+  const sync = requests.find(request => new URL(request.path, 'http://x').pathname === `${SID}/sync`);
+  const expected = syncParams(sync).filter(([name]) => name !== 'id');
+  const checks = requests.filter(request => new URL(request.path, 'http://x').pathname === `${SID}/v1`);
+  expect(checks).toHaveLength(2);
+  for (const check of checks) expect(syncParams(check)).toEqual(expected);
+});
+
+test('the panel stops retrying when ID5 keeps returning no ID', async ({ page }) => {
+  test.skip(LIVE, 'the empty answers are simulated against the local ID5 stub');
+  let attempts = 0;
+  await page.route('**/_sid/v1*', async route => {
+    const response = await route.fetch();
+    const payload = await response.json() as Id5Payload;
+    attempts++;
+    await route.fulfill({ response, json: {
+      ...payload,
+      eids: (payload.eids ?? []).filter(eid => eid.source !== 'id5-sync.com'),
+      ext: { ...payload.ext, modules: { ...payload.ext?.modules, id5: { status: 'empty', forwards: true } } }
+    } });
+  });
+  await visit(page, '/?checks=1');
+  const row = page.locator('[data-check="id5"]');
+  await expect(row).toHaveAttribute('data-status', 'fail');
+  await expect(row).toContainText('ID5 may have timed out');
+  expect(attempts).toBe(3);
+});
+
 test('without purpose 1 consent, there\'s no ID5 ID and the cache is deleted', async ({ page, context }) => {
   test.skip(!ID5, NO_ID5);
   await visitUntilId5Answers(page, context);
@@ -803,16 +860,19 @@ test('with a GPP opt-out, there\'s no ID5 ID, and the panel says consent ruled i
   await expect(page.locator('[data-check="id5"]')).toHaveAttribute('data-status', 'info');
 });
 
-test('with Global Privacy Control, there\'s no ID5 ID, and an existing cache is deleted', async ({ page, context }) => {
+test('with Global Privacy Control, there\'s no ID5 ID, and an existing cache is deleted', async ({ page, context, sid }) => {
   test.skip(!ID5, NO_ID5);
   await visitUntilId5Answers(page, context);
   await page.setExtraHTTPHeaders({ 'Sec-GPC': '1' });
+  sid.reset();
   const { payload } = await visitWithWorker(page, '/?checks=1');
   expect(id5Eid(payload)).toBeUndefined();
   // GPC: the module may send nothing, so nothing went to ID5.
   expect(payload.ext?.modules?.id5?.forwards).toBe(false);
   expect(await cookie(context, ID5_COOKIE)).toBeUndefined();
   await expect(page.locator('[data-check="id5"]')).toHaveAttribute('data-status', 'info');
+  await page.waitForTimeout(600);
+  expect((await sid.requests()).filter(request => new URL(request.path, 'http://x').pathname === `${SID}/v1`)).toHaveLength(1);
 });
 
 test('the demo\'s ID5 tiles count only their own jobs, and the main tiles of their workflows not theirs', async ({ page }) => {
