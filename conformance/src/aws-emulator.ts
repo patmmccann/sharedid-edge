@@ -159,7 +159,9 @@ function rawHeadersWithout(raw: readonly string[], dropped: ReadonlySet<string>)
   return kept;
 }
 
-const host = await deploy();
+// The relay listens before the function is deployed, holding the port the runner chose: the emulator gives each
+// function URL a local port of its own, which could otherwise take it. Requests wait for the deployment.
+const deployed = deploy();
 const ca = readFileSync(join(EMULATOR_FILES, 'ca.pem'));
 
 let stopping = false;
@@ -176,6 +178,7 @@ process.on('SIGINT', () => { void stop(); });
 // The function URL's own host, addressed at the emulator's endpoint: the request reaches the function as it would on
 // AWS, with Host and requestContext.domainName the function URL's.
 serve(emulatorPort(), 'AWS Emulator relay failed', async (req, res) => {
+  const host = await deployed;
   const body = await readBody(req);
   const headers = [...rawHeadersWithout(req.rawHeaders, DROPPED_REQUEST_HEADERS), 'Host', host];
   await new Promise<void>((resolve, reject) => {
@@ -191,3 +194,6 @@ serve(emulatorPort(), 'AWS Emulator relay failed', async (req, res) => {
     upstream.end(body);
   });
 });
+
+// A failed deployment ends the process, so the runner reports the target as not started.
+await deployed;
