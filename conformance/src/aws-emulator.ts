@@ -6,7 +6,7 @@
 // and CONFORMANCE_LAMBDA_BUNDLE (deploy, deploy-bowser, deploy-vendor or deploy-no-tcf). It needs an emulator already running on
 // 127.0.0.1 (CONFORMANCE_AWS_EMULATOR_PORT, default 9297), and the AWS CLI. It:
 //
-// 1. zips the bundle's lambda.mjs, unchanged;
+// 1. zips the bundle's lambda.mjs, unchanged, with NO_INTERNET preloaded through NODE_OPTIONS;
 // 2. creates an execution role Lambda can assume, then a nodejs24.x function with the case file's settings as its
 //    environment variables, and SID_BEHIND_CLOUDFRONT=false, as nothing is in front of the function URL; then a
 //    function URL with AuthType NONE and the resource policy that makes it public;
@@ -39,6 +39,25 @@ const ASSUME_ROLE_POLICY = JSON.stringify({
   Version: '2012-10-17',
   Statement: [{ Effect: 'Allow', Principal: { Service: 'lambda.amazonaws.com' }, Action: 'sts:AssumeRole' }]
 });
+
+/**
+ * Preloaded into the function (`--require` in NODE_OPTIONS): fetch refuses every host but the loopback address. The
+ * function runs inside the emulator, where the suite's upstream stand-in (upstream-stand-in.ts) can't answer a
+ * forwarding module's requests, and they mustn't reach the internet instead.
+ */
+const NO_INTERNET_FILE = 'no-internet.cjs';
+const NO_INTERNET = `'use strict';
+const fetchOnline = globalThis.fetch;
+if (typeof fetchOnline === 'function') {
+  globalThis.fetch = (input, init) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? String(input) : input.url);
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+      return Promise.reject(new TypeError('conformance: no requests leave AWS Emulator'));
+    }
+    return fetchOnline(input, init);
+  };
+}
+`;
 
 /** The environment for the AWS CLI: the emulator's endpoint, credentials and certificate, and nothing of AWS's. */
 function awsEnv(): NodeJS.ProcessEnv {
@@ -120,12 +139,14 @@ async function deploy(): Promise<string> {
   try {
     const archive = join(dir, 'function.zip');
     await writeFile(archive, zip({
-      'lambda.mjs': await readFile(join(ROOT, 'packages/adapters/aws-lambda', BUNDLE_DIR, 'lambda.mjs'))
+      'lambda.mjs': await readFile(join(ROOT, 'packages/adapters/aws-lambda', BUNDLE_DIR, 'lambda.mjs')),
+      [NO_INTERNET_FILE]: Buffer.from(NO_INTERNET, 'utf8')
     }));
     const variables: Record<string, string> = {
       ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[0].startsWith('SID_') && entry[1] !== undefined)),
       // Nothing is in front of the function URL, so the handler mustn't trust CloudFront-Viewer-* headers.
-      SID_BEHIND_CLOUDFRONT: 'false'
+      SID_BEHIND_CLOUDFRONT: 'false',
+      NODE_OPTIONS: `--require /var/task/${NO_INTERNET_FILE}`
     };
     await lambda('create-function', '--function-name', FUNCTION_NAME, '--runtime', 'nodejs24.x', '--handler', 'lambda.handler',
       '--role', role, '--timeout', '5', '--memory-size', '256',
