@@ -130,7 +130,11 @@ function cookiebot(cookies: Cookies, reader: CmpReader): Answer {
   const fields = new Map<string, string>();
   for (const part of text.slice(1, -1).split(',')) {
     const colon = part.indexOf(':');
-    if (colon > 0) fields.set(part.slice(0, colon).trim(), part.slice(colon + 1).trim());
+    if (colon > 0) {
+      const key = part.slice(0, colon).trim();
+      if (fields.has(key)) return undefined;
+      fields.set(key, part.slice(colon + 1).trim());
+    }
   }
   if (fields.get('stamp') === "'-1'") return undefined;
   const implied = fields.get('method') === "'implied'";
@@ -151,10 +155,16 @@ function onetrust(cookies: Cookies, reader: CmpReader): Answer {
   if (raw === undefined || closed === undefined || closed === '') return undefined;
   const groups = new Map<string, string>();
   // Read by hand rather than with URLSearchParams, which not every platform has (EdgeWorkers doesn't).
-  const field = raw.split('&').find(pair => pair.startsWith('groups='));
+  const fields = raw.split('&').filter(pair => pair.startsWith('groups='));
+  if (fields.length !== 1) return undefined;
+  const field = fields[0];
   for (const entry of (decoded((field ?? '').slice('groups='.length).replaceAll('+', ' ')) ?? '').split(',')) {
     const colon = entry.lastIndexOf(':');
-    if (colon > 0) groups.set(entry.slice(0, colon), entry.slice(colon + 1));
+    if (colon > 0) {
+      const key = entry.slice(0, colon);
+      if (groups.has(key)) return undefined;
+      groups.set(key, entry.slice(colon + 1));
+    }
   }
   return all(reader.categories.map(group => {
     const value = groups.get(group);
@@ -191,7 +201,11 @@ function cookieyes(cookies: Cookies, reader: CmpReader): Answer {
   const fields = new Map<string, string>();
   for (const part of (decoded(raw) ?? '').split(',')) {
     const colon = part.indexOf(':');
-    if (colon > 0) fields.set(part.slice(0, colon), part.slice(colon + 1));
+    if (colon > 0) {
+      const key = part.slice(0, colon);
+      if (fields.has(key)) return undefined;
+      fields.set(key, part.slice(colon + 1));
+    }
   }
   if (fields.get('action') !== 'yes') return undefined;
   return all(reader.categories.map(category => {

@@ -17,6 +17,8 @@ Anything else (an unknown CMP or key, a wrong type, a cookie name that isn't a v
 
 For each CMP, each listed category is **granted**, **denied** or **unknown**, from the CMP's cookie. A value that can't be read (malformed encoding or JSON, a missing cookie or category, a value other than the ones below) is unknown, never granted. A cookie written before the visitor chose (with the site's defaults), where it can be told apart, is unknown too, so only the visitor's own choice counts:
 
+Repeated fields in Cookiebot or CookieYes, or repeated `groups` fields or group IDs in OneTrust, make that cookie's answer unknown.
+
 | CMP | Cookie (default) | Granted / denied | Counts only when |
 | --- | --- | --- | --- |
 | `cookiebot` | `CookieConsent`: a URL-encoded JavaScript object literal, `{stamp:'…',necessary:true,…,marketing:false,ver:1,utc:…}` | `<category>:true` / `<category>:false` | `-1`, or a `stamp` of `'-1'` (outside the regions Cookiebot asks in), is unknown. With `method:'implied'` (consent given automatically), `true` is unknown |

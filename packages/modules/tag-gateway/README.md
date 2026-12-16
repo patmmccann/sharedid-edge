@@ -168,7 +168,7 @@ Nothing is cached at the edge. Measurement hits and every other response are `Ca
 
 | Key | Default | |
 | --- | --- | --- |
-| `tags` | **required** | 1 to 10 `{ "id", "path" }`: a Google tag or container ID (`G-12345`, `GTM-ABCDEF`, `AW-123456789`) and the path it's served under (`/metrics`: `/` and segments of letters, digits, `.`, `_`, `~` and `-`, no trailing slash, at most 100 characters). Paths must differ and not be inside each other, `SID_BASE_PATH` or another forwarding module's (an overlap with the base path is a configuration error: every request gets a 500). |
+| `tags` | **required** | 1 to 10 `{ "id", "path" }`: a Google tag or container ID (`G-12345`, `GTM-ABCDEF`, `AW-123456789`) and the path it's served under (`/metrics`: `/` and segments of letters, digits, `.`, `_`, `~` and `-`, no trailing slash or `.` or `..` segment, at most 100 characters). Paths must differ and not be inside each other, `SID_BASE_PATH` or another forwarding module's (an overlap with the base path is a configuration error: every request gets a 500). |
 | `gpc` | `block` | With Global Privacy Control: `block` forwards nothing; `forward-anonymous` forwards without the client IP or any location header (see [Consent and privacy](#consent-and-privacy)). |
 
 No secrets. With [`SID_HOSTS`](../../../docs/configuration.md#several-sites-from-one-deployment), each site can have its own tags.

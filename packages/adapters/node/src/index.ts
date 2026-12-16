@@ -115,7 +115,14 @@ export function toWebRequest(req: IncomingMessage, origin: string): Request {
   }
   const method = req.method ?? 'GET';
   const hasBody = method !== 'GET' && method !== 'HEAD';
-  return new Request(new URL(req.url ?? '/', origin), {
+  const target = req.url ?? '/';
+  // An HTTP origin-form target starting with // is still a path, not a network-path reference. Absolute-form targets
+  // (used by proxies) contribute only their path and query: the configured origin must remain authoritative.
+  const path = target.startsWith('/') ? target : (() => {
+    const absolute = new URL(target);
+    return absolute.pathname + absolute.search;
+  })();
+  return new Request(new URL(new URL(origin).origin + path), {
     method,
     headers,
     ...(hasBody ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: 'half' } : {})

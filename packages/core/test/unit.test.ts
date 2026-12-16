@@ -126,6 +126,9 @@ describe('resolveConfig', () => {
     const config = resolveConfig({});
     expect(config).toMatchObject({ basePath: '/_sid', cookieName: '_pubcid', maxAgeDays: 365, create: true, recoveryCookieName: '_pubcid_sv' });
   });
+  it('accepts dots within base path segments', () => {
+    expect(resolveConfig({ SID_BASE_PATH: '/.../a.b/' }).basePath).toBe('/.../a.b');
+  });
   it('reads every variable', () => {
     const config = resolveConfig({
       SID_BASE_PATH: '/id/',
@@ -188,6 +191,9 @@ describe('resolveConfig', () => {
     ['SID_COOKIE_NAME', 'bad name'],
     ['SID_COOKIE_DOMAIN', 'https://example.com'],
     ['SID_BASE_PATH', 'sid'],
+    ['SID_BASE_PATH', '/./id'],
+    ['SID_BASE_PATH', '/id/..'],
+    ['SID_BASE_PATH', '/id/../other'],
     ['SID_CREATE', 'perhaps'],
     ['SID_VENDOR_ID', '0'],
     ['SID_VENDOR_ID', 'abc'],
@@ -275,6 +281,8 @@ describe('decodeTcf', () => {
     expect(decodeTcf(tcString([1], { version: 1 }))).toBeUndefined();
     expect(decodeTcf('CAAA')).toBeUndefined();
     expect(decodeTcf(`${tcString([1])}!`)).toBeUndefined();
+    expect(decodeTcf(`${tcString([1])}=garbage`)).toBeUndefined();
+    expect(decodeTcf(`${tcString([1])}===`)).toBeUndefined();
     expect(decodeTcf(`${tcString([1])}.!`)).toBeUndefined();
     expect(decodeTcf('')).toBeUndefined();
   });

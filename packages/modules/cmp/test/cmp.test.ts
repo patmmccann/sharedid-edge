@@ -64,6 +64,15 @@ describe('cmpSettings', () => {
 });
 
 describe('readCmp', () => {
+  it('does not grant consent from ambiguous repeated fields', () => {
+    expect(readCmp(jar({ CookieConsent: cookiebot("stamp:'x',marketing:false,marketing:true") }), reader('cookiebot'))).toBeUndefined();
+    expect(readCmp(jar({ CookieConsent: cookiebot("stamp:'x',method:'implied',method:'explicit',marketing:true") }), reader('cookiebot'))).toBeUndefined();
+    expect(readCmp(jar({ OptanonConsent: optanon('C0004:0,C0004:1'), OptanonAlertBoxClosed: CLOSED }), reader('onetrust'))).toBeUndefined();
+    expect(readCmp(jar({ OptanonConsent: optanon('C0004:1', '&groups=C0004%3A0'), OptanonAlertBoxClosed: CLOSED }), reader('onetrust'))).toBeUndefined();
+    expect(readCmp(jar({ 'cookieyes-consent': `${cookieyes('yes', 'no')},advertisement:yes` }), reader('cookieyes'))).toBeUndefined();
+    expect(readCmp(jar({ 'cookieyes-consent': `${cookieyes('', 'yes')},action:yes` }), reader('cookieyes'))).toBeUndefined();
+  });
+
   it('Cookiebot: true and false per category, as its server-side examples read them; implied consent grants nothing; -1 and no cookie are unknown', () => {
     expect(readCmp(jar({ CookieConsent: COOKIEBOT_EXPLICIT }), reader('cookiebot'))).toBe('granted');
     expect(readCmp(jar({ CookieConsent: COOKIEBOT_EXPLICIT }), reader('cookiebot', ['marketing', 'preferences']))).toBe('denied');

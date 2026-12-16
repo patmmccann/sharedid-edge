@@ -90,7 +90,7 @@ export interface ConfigSetting {
  * A plain array literal rather than a frozen one, so bundlers drop it from workers that don't use it.
  */
 export const SETTINGS: readonly ConfigSetting[] = [
-  { name: 'SID_BASE_PATH', default: '`/_sid`', description: 'Path prefix the worker answers under. Must match your route.' },
+  { name: 'SID_BASE_PATH', default: '`/_sid`', description: 'Path prefix the worker answers under. Must match your route; segments cannot be `.` or `..`.' },
   { name: 'SID_COOKIE_NAME', default: '`_pubcid`', description: 'The SharedID cookie; must match `storage.name` in Prebid.js.' },
   { name: 'SID_COOKIE_DOMAIN', default: '**required**', description: 'The domain Prebid.js writes the SharedID cookie on, which the worker\'s cookies must match: normally your registrable domain, `example.com` (Prebid.js picks the highest domain it can set a cookie on). `host-only` for cookies without a `Domain`, when Prebid.js writes them that way (a site served from an IP address, say). `auto` for the domain Prebid.js reports on each sync (`pixelCookieDomain: true`, Prebid.js 11.53.0 or later) when it\'s the request\'s host or a parent of it, else host-only: for one deployment serving many sites. See [Cookie domain `auto`](#cookie-domain-auto). Unset, every request gets a 500.' },
   { name: 'SID_MAX_AGE_DAYS', default: '`365`', description: 'Cookie lifetime in days, 1 to 400 (browsers cap at 400).' },
@@ -188,7 +188,7 @@ export interface ResolveConfigOptions {
  */
 export function resolveConfig(env: Env, options: ResolveConfigOptions = {}): SharedIdEdgeConfig {
   const basePath = str(env, 'SID_BASE_PATH') ?? DEFAULT_CONFIG.basePath;
-  if (!BASE_PATH.test(basePath) || basePath.includes('//')) {
+  if (!BASE_PATH.test(basePath) || basePath.includes('//') || basePath.split('/').some(segment => segment === '.' || segment === '..')) {
     throw new ConfigError(`SID_BASE_PATH must be a path like /_sid, not "${basePath}"`);
   }
 

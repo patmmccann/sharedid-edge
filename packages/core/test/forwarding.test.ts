@@ -112,6 +112,10 @@ describe('forwarding paths', () => {
     expect(() => build({ SID_MODULES: 'relay', SID_BASE_PATH: '/', SID_MODULE_CONFIG: JSON.stringify({ relay: { path: '/metrics' } }) })).not.toThrow();
     expect(() => build({ SID_MODULES: 'relay,other', SID_MODULE_CONFIG: JSON.stringify({ relay: { path: '/m' }, other: { path: '/m/x' } }) }, [module, other])).toThrow(ConfigError);
     expect(() => build({ SID_MODULES: 'relay', SID_MODULE_CONFIG: JSON.stringify({ relay: { path: '/metrics/' } }) })).toThrow(ConfigError);
+    for (const path of ['/./metrics', '/metrics/..', '/metrics/../other']) {
+      expect(() => build({ SID_MODULES: 'relay', SID_MODULE_CONFIG: JSON.stringify({ relay: { path } }) }), path).toThrow(ConfigError);
+    }
+    expect(() => build({ SID_MODULES: 'relay', SID_MODULE_CONFIG: JSON.stringify({ relay: { path: '/metrics/.../a.b' } }) })).not.toThrow();
   });
 
   it('refuses a forwarding module on an adapter that can\'t forward', () => {

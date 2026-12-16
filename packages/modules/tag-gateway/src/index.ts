@@ -44,7 +44,7 @@ export function tagGatewaySettings(config: Readonly<Record<string, unknown>>): T
     const { id, path, ...rest } = tag as Record<string, unknown>;
     if (Object.keys(rest).length > 0) throw new TypeError('tag-gateway: a tag has only "id" and "path"');
     if (typeof id !== 'string' || !TAG_ID.test(id)) throw new TypeError('tag-gateway: a tag "id" must be a Google tag ID, like G-12345 or GTM-ABCDEF');
-    if (typeof path !== 'string' || !PATH.test(path) || path.length > 100) throw new TypeError('tag-gateway: a tag "path" must be a path like /metrics');
+    if (typeof path !== 'string' || !PATH.test(path) || path.length > 100 || path.split('/').some(segment => segment === '.' || segment === '..')) throw new TypeError('tag-gateway: a tag "path" must be a path like /metrics');
     if (parsed.some(other => other.path === path || other.path.startsWith(`${path}/`) || path.startsWith(`${other.path}/`))) {
       throw new TypeError(`tag-gateway: the path ${path} overlaps another tag's`);
     }

@@ -156,7 +156,7 @@ export function ownedPaths(modules: readonly EdgeModule[], config: SharedIdEdgeC
       continue;
     }
     for (const prefix of prefixes) {
-      if (!PATH_PATTERN.test(prefix) || prefix.length > 100) throw new ConfigError(`${module.name}: "${prefix}" isn't a path like /metrics`);
+      if (!PATH_PATTERN.test(prefix) || prefix.length > 100 || prefix.split('/').some(segment => segment === '.' || segment === '..')) throw new ConfigError(`${module.name}: "${prefix}" isn't a path like /metrics`);
       const taken = [...reserved, ...owned.map(path => path.prefix)].find(other => overlaps(other, prefix));
       if (taken !== undefined) throw new ConfigError(`${module.name}: the path ${prefix} overlaps ${taken}`);
       owned.push({ prefix, module: { ...module, forwarding } });
