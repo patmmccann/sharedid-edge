@@ -6,13 +6,12 @@
 // and CONFORMANCE_LAMBDA_BUNDLE (deploy, deploy-bowser, deploy-vendor or deploy-no-tcf). It needs an emulator already running on
 // 127.0.0.1 (CONFORMANCE_AWS_EMULATOR_PORT, default 9297), and the AWS CLI. It:
 //
-// 1. zips the bundle's lambda.mjs, unchanged, with aws-emulator-runtime.ts (see there for why) preloaded through
-//    NODE_OPTIONS;
-// 2. creates a nodejs24.x function with the case file's settings as its environment variables, and
-//    SID_BEHIND_CLOUDFRONT=false, as nothing is in front of the function URL; then a function URL with AuthType NONE
-//    and the resource policy that makes it public;
+// 1. zips the bundle's lambda.mjs, unchanged, with NO_INTERNET preloaded through NODE_OPTIONS;
+// 2. creates an execution role Lambda can assume, then a nodejs24.x function with the case file's settings as its
+//    environment variables, and SID_BEHIND_CLOUDFRONT=false, as nothing is in front of the function URL; then a
+//    function URL with AuthType NONE and the resource policy that makes it public;
 // 3. relays plain http on PORT to the function URL, so the runner calls it like the other targets, and deletes the
-//    function when it's stopped.
+//    function and its role when it's stopped.
 //
 // Every AWS CLI call goes to the emulator: the endpoint, credentials and certificate are the files the emulator writes
 // to ~/.aws/emulator/<port>/, and any AWS credentials in the environment are removed, so nothing can reach AWS.
@@ -24,7 +23,6 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { transform } from 'esbuild';
 import { emulatorPort, readBody, serve } from './emulator.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -35,8 +33,31 @@ const EMULATOR_FILES = join(homedir(), '.aws', 'emulator', EMULATOR_PORT);
 const ENDPOINT = new URL(`https://127.0.0.1:${EMULATOR_PORT}`);
 const REGION = 'us-east-1';
 const FUNCTION_NAME = `sharedid-conformance-${String(process.pid)}`;
-/** The file the runtime fill (aws-emulator-runtime.ts) is preloaded from, in the function's /var/task. */
-const SHIM_FILE = 'aws-emulator-runtime.cjs';
+/** The function's execution role, named as the function: CreateFunction needs a role Lambda can assume, as on AWS. */
+const ROLE_NAME = FUNCTION_NAME;
+const ASSUME_ROLE_POLICY = JSON.stringify({
+  Version: '2012-10-17',
+  Statement: [{ Effect: 'Allow', Principal: { Service: 'lambda.amazonaws.com' }, Action: 'sts:AssumeRole' }]
+});
+
+/**
+ * Preloaded into the function (`--require` in NODE_OPTIONS): fetch refuses every host but the loopback address. The
+ * function runs inside the emulator, where the suite's upstream stand-in (upstream-stand-in.ts) can't answer a
+ * forwarding module's requests, and they mustn't reach the internet instead.
+ */
+const NO_INTERNET_FILE = 'no-internet.cjs';
+const NO_INTERNET = `'use strict';
+const fetchOnline = globalThis.fetch;
+if (typeof fetchOnline === 'function') {
+  globalThis.fetch = (input, init) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? String(input) : input.url);
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+      return Promise.reject(new TypeError('conformance: no requests leave AWS Emulator'));
+    }
+    return fetchOnline(input, init);
+  };
+}
+`;
 
 /** The environment for the AWS CLI: the emulator's endpoint, credentials and certificate, and nothing of AWS's. */
 function awsEnv(): NodeJS.ProcessEnv {
@@ -55,14 +76,19 @@ function awsEnv(): NodeJS.ProcessEnv {
   };
 }
 
-/** Runs `aws lambda <args>` against the emulator and returns its standard output. */
-async function lambda(...args: string[]): Promise<string> {
+/** Runs `aws <service> <args>` against the emulator and returns its standard output. */
+async function aws(service: string, ...args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('aws', ['lambda', ...args, '--output', 'text'], { env: awsEnv(), encoding: 'utf8' }, (error, stdout, stderr) => {
+    execFile('aws', [service, ...args, '--output', 'text'], { env: awsEnv(), encoding: 'utf8' }, (error, stdout, stderr) => {
       if (error === null) resolve(stdout.trim());
-      else reject(new Error(`aws lambda ${args[0] ?? ''} failed: ${stderr.trim() === '' ? error.message : stderr.trim()}`));
+      else reject(new Error(`aws ${service} ${args[0] ?? ''} failed: ${stderr.trim() === '' ? error.message : stderr.trim()}`));
     });
   });
+}
+
+/** Runs `aws lambda <args>` against the emulator and returns its standard output. */
+async function lambda(...args: string[]): Promise<string> {
+  return aws('lambda', ...args);
 }
 
 /** A zip archive of `files`, deflated: the code archive Lambda's CreateFunction takes. */
@@ -105,29 +131,25 @@ function zip(files: Readonly<Record<string, Uint8Array>>): Buffer {
   return Buffer.concat([...local, directory, end]);
 }
 
-/** The runtime fill, as the CommonJS script `--require` loads, for the oldest syntax the emulator's engine needs. */
-async function runtimeFill(): Promise<string> {
-  const source = await readFile(join(import.meta.dirname, 'aws-emulator-runtime.js'), 'utf8');
-  return (await transform(source, { format: 'cjs', target: 'es2020', loader: 'js' })).code;
-}
-
-/** Creates the function and its public function URL, and returns the function URL's host. */
+/** Creates the function, its role and its public function URL, and returns the function URL's host. */
 async function deploy(): Promise<string> {
+  const role = await aws('iam', 'create-role', '--role-name', ROLE_NAME, '--assume-role-policy-document', ASSUME_ROLE_POLICY,
+    '--query', 'Role.Arn');
   const dir = await mkdtemp(join(tmpdir(), 'sharedid-aws-emulator-'));
   try {
     const archive = join(dir, 'function.zip');
     await writeFile(archive, zip({
       'lambda.mjs': await readFile(join(ROOT, 'packages/adapters/aws-lambda', BUNDLE_DIR, 'lambda.mjs')),
-      [SHIM_FILE]: Buffer.from(await runtimeFill(), 'utf8')
+      [NO_INTERNET_FILE]: Buffer.from(NO_INTERNET, 'utf8')
     }));
     const variables: Record<string, string> = {
       ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[0].startsWith('SID_') && entry[1] !== undefined)),
       // Nothing is in front of the function URL, so the handler mustn't trust CloudFront-Viewer-* headers.
       SID_BEHIND_CLOUDFRONT: 'false',
-      NODE_OPTIONS: `--require /var/task/${SHIM_FILE}`
+      NODE_OPTIONS: `--require /var/task/${NO_INTERNET_FILE}`
     };
     await lambda('create-function', '--function-name', FUNCTION_NAME, '--runtime', 'nodejs24.x', '--handler', 'lambda.handler',
-      '--role', 'arn:aws:iam::000000000000:role/sharedid-conformance', '--timeout', '5', '--memory-size', '256',
+      '--role', role, '--timeout', '5', '--memory-size', '256',
       '--zip-file', `fileb://${archive}`, '--environment', JSON.stringify({ Variables: variables }), '--query', 'FunctionArn');
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -143,13 +165,8 @@ async function deploy(): Promise<string> {
   return new URL(url).host;
 }
 
-/**
- * Request headers the relay doesn't pass on: Host (the function URL's instead), Connection (hop by hop), and
- * X-Forwarded-For. Lambda sets `requestContext.http.sourceIp` from the connection; AWS Emulator takes the client's
- * X-Forwarded-For instead, which would let the cases choose the client IP through a function URL, as no one can on AWS.
- * Dropped, the function sees the relay's address, as on AWS.
- */
-const DROPPED_REQUEST_HEADERS = new Set(['host', 'connection', 'keep-alive', 'transfer-encoding', 'x-forwarded-for']);
+/** Request headers the relay doesn't pass on: Host (the function URL's instead), and the hop-by-hop ones. */
+const DROPPED_REQUEST_HEADERS = new Set(['host', 'connection', 'keep-alive', 'transfer-encoding']);
 /** Hop-by-hop response headers, which belong to the relay's own connection. */
 const DROPPED_RESPONSE_HEADERS = new Set(['connection', 'keep-alive', 'transfer-encoding']);
 
@@ -163,7 +180,9 @@ function rawHeadersWithout(raw: readonly string[], dropped: ReadonlySet<string>)
   return kept;
 }
 
-const host = await deploy();
+// The relay listens before the function is deployed, holding the port the runner chose: the emulator gives each
+// function URL a local port of its own, which could otherwise take it. Requests wait for the deployment.
+const deployed = deploy();
 const ca = readFileSync(join(EMULATOR_FILES, 'ca.pem'));
 
 let stopping = false;
@@ -171,6 +190,7 @@ async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
   await lambda('delete-function', '--function-name', FUNCTION_NAME).catch((error: unknown) => { console.error(error); });
+  await aws('iam', 'delete-role', '--role-name', ROLE_NAME).catch((error: unknown) => { console.error(error); });
   process.exit(0);
 }
 process.on('SIGTERM', () => { void stop(); });
@@ -179,6 +199,7 @@ process.on('SIGINT', () => { void stop(); });
 // The function URL's own host, addressed at the emulator's endpoint: the request reaches the function as it would on
 // AWS, with Host and requestContext.domainName the function URL's.
 serve(emulatorPort(), 'AWS Emulator relay failed', async (req, res) => {
+  const host = await deployed;
   const body = await readBody(req);
   const headers = [...rawHeadersWithout(req.rawHeaders, DROPPED_REQUEST_HEADERS), 'Host', host];
   await new Promise<void>((resolve, reject) => {
@@ -194,3 +215,6 @@ serve(emulatorPort(), 'AWS Emulator relay failed', async (req, res) => {
     upstream.end(body);
   });
 });
+
+// A failed deployment ends the process, so the runner reports the target as not started.
+await deployed;
