@@ -470,10 +470,10 @@ test('Prebid.js\'s own pixel call, with no /v1 fetch, refreshes the Unified ID c
   expect(now['pbjs-unifiedid_cst']?.days).toBeGreaterThan(ONE_YEAR_ISH);
 });
 
-// A finding about Prebid.js (11.54.0, the version e2e/package.json pins), recorded rather than fixed here: whenever the
-// User ID module calls the Unified ID module's getId again, it writes pbjs-unifiedid from page script again, and its
-// ajax callback lands after the pixel call's Set-Cookie, so until the next page view the cookie is script-set (30 days,
-// 7 at most in Safari). It calls getId when there's no stored ID, when pbjs-unifiedid_cst is missing or differs from
+// A finding about Prebid.js (11.60.0, the version e2e/package.json pins, with the page's Unified ID storage config,
+// which doesn't set storage.serverSet), recorded rather than fixed here: whenever the User ID module calls the Unified
+// ID module's getId again, it writes pbjs-unifiedid from page script again, and its ajax callback lands after the pixel
+// call's Set-Cookie, so until the next page view the cookie is script-set (30 days, 7 at most in Safari). It calls getId when there's no stored ID, when pbjs-unifiedid_cst is missing or differs from
 // this page view's consent, and when refreshInSeconds has passed (or pbjs-unifiedid_last is missing): see
 // modules/userId/index.ts populateSubmoduleId and storage.ts needsRefresh, setValueInCookie. The test fails if that
 // changes, so docs and the reflect README can be updated.
@@ -484,7 +484,7 @@ for (const [trigger, prepare, path] of [
   ['pbjs-unifiedid itself was deleted (the keeper restores it on the pixel call first)', (context: BrowserContext) => context.clearCookies({ name: 'pbjs-unifiedid' }), '/']
 ] as const) {
   test(`finding: when ${trigger}, Prebid.js writes pbjs-unifiedid from page script again, after the server's Set-Cookie`, async ({ page, context }) => {
-    test.info().annotations.push({ type: 'finding', description: 'Prebid.js User ID module behaviour (11.54.0); see docs/verification.md' });
+    test.info().annotations.push({ type: 'finding', description: 'Prebid.js User ID module behaviour (11.60.0); see docs/verification.md' });
     await recordCookieWrites(page, UNIFIED_ID);
     await visitWithUnifiedId(page);
     await visitWithUnifiedId(page); // server-set for a year now
@@ -553,7 +553,7 @@ test('LiveIntent\'s _lc2_fpi, written by LiveConnect before the pixel call, ends
     expect(kept?.value).toBe(first);
     // On the cookie domain, as LiveConnect finds it (the highest domain that takes a cookie): reflect's default.
     expect(kept?.domain).toBe(COOKIE_DOMAIN === undefined ? new URL(String(page.url())).hostname : `.${COOKIE_DOMAIN}`);
-    // LiveConnect writes it from page script on every page view (Prebid.js 11.54.0's bundle), and before the pixel
+    // LiveConnect writes it from page script on every page view (Prebid.js 11.60.0's bundle), and before the pixel
     // call: the call carries it, and its Set-Cookie, a year and more from the server, lands last.
     const writes = (await cookieWrites(page)).filter(write => write.name === '_lc2_fpi' && !write.deletion);
     for (const write of writes) expect(write.at, `view ${String(view)}`).toBeLessThan(syncEnd);
@@ -564,7 +564,7 @@ test('LiveIntent\'s _lc2_fpi, written by LiveConnect before the pixel call, ends
 });
 
 test('finding: where GDPR applies, LiveConnect stores and calls nothing, and its User ID callback never completes', async ({ page, context }) => {
-  test.info().annotations.push({ type: 'finding', description: 'LiveConnect privacy mode (Prebid.js 11.54.0); the page loads LiveIntent only outside GDPR for this reason' });
+  test.info().annotations.push({ type: 'finding', description: 'LiveConnect privacy mode (Prebid.js 11.60.0); the page loads LiveIntent only outside GDPR for this reason' });
   const blocked = await blockLiveIntent(page);
   const stubs: string[] = [];
   page.on('request', request => { if (/\/li-(?:idx|collect)\//.test(new URL(request.url()).pathname)) stubs.push(request.url()); });
