@@ -306,7 +306,7 @@ So keep `pbjs-unifiedid_cst` server-set (above), don't use `refreshInSeconds` wi
 - **Where GDPR applies, LiveConnect stores nothing** (its privacy mode: no `_lc2_fpi`, and no requests), so there's nothing to reflect. Its ID request isn't made either, so the User ID module's callback for it never completes: `pbjs.getUserIdsAsync()` doesn't resolve, and an auction waits its full `auctionDelay`. The [browser tests](../../../e2e/AGENTS.md) record it.
 - The module's `liCollectConfig.fpiExpirationDays` setting doesn't change the cookie's lifetime with LiveConnect 7.2.
 
-**How LiveConnect writes it.** In the browser tests (Prebid.js 11.54.0, Chromium, Firefox and WebKit), LiveConnect writes `_lc2_fpi` from page script on **every** page view, with the same value, while Prebid.js's User ID module starts, so before the pixel call: the call carries it, and the worker's `Set-Cookie` lands last. Every page view ends with the cookie server-set, for 400 days, which is what Safari keeps. No change to Prebid.js or LiveConnect is needed for this.
+**How LiveConnect writes it.** In the browser tests (Prebid.js 11.60.0, Chromium, Firefox and WebKit), LiveConnect writes `_lc2_fpi` from page script on **every** page view, with the same value, while Prebid.js's User ID module starts, so before the pixel call: the call carries it, and the worker's `Set-Cookie` lands last. Every page view ends with the cookie server-set, for 400 days, which is what Safari keeps. No change to Prebid.js or LiveConnect is needed for this.
 
 ## Duplicates
 
