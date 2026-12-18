@@ -474,45 +474,69 @@ test('Prebid.js\'s own pixel call, with no /v1 fetch, refreshes the Unified ID c
   expect(now['pbjs-unifiedid_cst']?.days).toBeGreaterThan(ONE_YEAR_ISH);
 });
 
-// A finding about Prebid.js (11.60.0, the version e2e/package.json pins, with the page's Unified ID storage config,
-// which doesn't set storage.serverSet), recorded rather than fixed here: whenever the User ID module calls the Unified
-// ID module's getId again, it writes pbjs-unifiedid from page script again, and its ajax callback lands after the pixel
-// call's Set-Cookie, so until the next page view the cookie is script-set (30 days, 7 at most in Safari). It calls getId when there's no stored ID, when pbjs-unifiedid_cst is missing or differs from
-// this page view's consent, and when refreshInSeconds has passed (or pbjs-unifiedid_last is missing): see
-// modules/userId/index.ts populateSubmoduleId and storage.ts needsRefresh, setValueInCookie. The test fails if that
-// changes, so docs and the reflect README can be updated.
-for (const [trigger, prepare, path] of [
-  ['pbjs-unifiedid_cst is missing (a consent hash Safari capped, were it not reflected)', (context: BrowserContext) => context.clearCookies({ name: 'pbjs-unifiedid_cst' }), '/'],
-  ['the consent changed', async () => undefined, '/?consent=notApplicable'],
-  ['refreshInSeconds has passed', async () => undefined, '/?unifiedIdRefresh=1'],
-  ['pbjs-unifiedid itself was deleted (the keeper restores it on the pixel call first)', (context: BrowserContext) => context.clearCookies({ name: 'pbjs-unifiedid' }), '/']
+// With storage.serverSet (Prebid.js 11.60.0 and later, prebid/Prebid.js#16367), which the page sets on its Unified ID
+// storage: when the User ID module calls the Unified ID module's getId again and gets the ID pbjs-unifiedid already
+// holds (the stub always returns the same TDID), it writes only the bookkeeping from page script (pbjs-unifiedid_cst,
+// and pbjs-unifiedid_last with refreshInSeconds), not pbjs-unifiedid, so the server's year stands. It calls getId when
+// pbjs-unifiedid_cst is missing or differs from this page view's consent, and when refreshInSeconds has passed (or
+// pbjs-unifiedid_last is missing): see modules/userId/index.ts populateSubmoduleId and storage.ts needsRefresh,
+// writeStorage.
+for (const [trigger, prepare, path, bookkeeping] of [
+  ['pbjs-unifiedid_cst is missing (a consent hash Safari capped, were it not reflected)', (context: BrowserContext) => context.clearCookies({ name: 'pbjs-unifiedid_cst' }), '/', ['pbjs-unifiedid_cst']],
+  ['the consent changed', async () => undefined, '/?consent=notApplicable', ['pbjs-unifiedid_cst']],
+  ['refreshInSeconds has passed', async () => undefined, '/?unifiedIdRefresh=1', ['pbjs-unifiedid_cst', 'pbjs-unifiedid_last']]
 ] as const) {
-  test(`finding: when ${trigger}, Prebid.js writes pbjs-unifiedid from page script again, after the server's Set-Cookie`, async ({ page, context }) => {
-    test.info().annotations.push({ type: 'finding', description: 'Prebid.js User ID module behaviour (11.60.0); see docs/verification.md' });
+  test(`with storage.serverSet, when ${trigger}, Prebid.js fetches the same ID and writes only its bookkeeping from page script, not pbjs-unifiedid`, async ({ page, context }) => {
     await recordCookieWrites(page, UNIFIED_ID);
     await visitWithUnifiedId(page);
     await visitWithUnifiedId(page); // server-set for a year now
+    const before = await unifiedIdCookies(context);
     await prepare(context);
     await page.waitForTimeout(1_100); // past refreshInSeconds: 1
     const sync = page.waitForResponse(response => new URL(response.url()).pathname === `${SID}/sync`, { timeout: 15_000 });
     await visitWithUnifiedId(page, path);
-    expect(await unifiedIdWrites(page)).toContain('pbjs-unifiedid');
-    // The server set it on the pixel call (refreshed, or restored from the keeper)…
+    // The server set it on the pixel call…
     expect((await (await sync).headerValues('set-cookie')).some(line => line.startsWith('pbjs-unifiedid='))).toBe(true);
-    // …and page script wrote it too. Its fetch usually answers after the pixel call, so the cookie is script-set
-    // (Prebid.js's 30 days) until the next page view; which lands last is up to the network, so it's recorded, not
-    // asserted.
-    const days = (await unifiedIdCookies(context))['pbjs-unifiedid']?.days ?? 0;
-    test.info().annotations.push({ type: 'pbjs-unifiedid after this page view', description: days < 31 ? `script-set (${String(Math.round(days))} days): page script wrote last` : 'server-set: the Set-Cookie landed last' });
-    // With nothing left to refresh, a later page view's pixel call makes it server-set again. Allow a second one: a
-    // write still in flight when the test navigated (Firefox) can leave the consent hash to be written once more.
-    const next = path === '/?unifiedIdRefresh=1' ? '/' : path;
-    for (let view = 0; view < 3 && ((await unifiedIdCookies(context))['pbjs-unifiedid']?.days ?? 0) <= ONE_YEAR_ISH; view++) {
-      await visitWithUnifiedId(page, next);
-    }
-    expect((await unifiedIdCookies(context))['pbjs-unifiedid']?.days).toBeGreaterThan(ONE_YEAR_ISH);
+    // …and page script wrote only the bookkeeping: getId ran, and its unchanged ID wasn't written.
+    expect([...new Set(await unifiedIdWrites(page))].sort()).toEqual([...bookkeeping]);
+    const now = await unifiedIdCookies(context);
+    expect(now['pbjs-unifiedid']?.value).toBe(before['pbjs-unifiedid']?.value);
+    expect(now['pbjs-unifiedid']?.days).toBeGreaterThan(ONE_YEAR_ISH);
   });
 }
+
+// A deleted pbjs-unifiedid (Safari's cap, before the worker first saw it, or a cleaner that leaves the HttpOnly keeper):
+// with no stored ID, the User ID module calls getId. The pixel call's Set-Cookie restores the saved value from the
+// keeper; with storage.serverSet, the User ID module compares the fetched ID with the cookie when its fetch answers, so
+// it writes pbjs-unifiedid from page script only if the restored value isn't there yet. Which lands first is up to the
+// network, so it's recorded, not asserted. Either way the value is the same TDID, and it's server-set for a year again
+// by the next page view at the latest.
+test('a deleted pbjs-unifiedid comes back from the keeper with the same TDID, and is server-set for a year again', async ({ page, context }) => {
+  await recordCookieWrites(page, UNIFIED_ID);
+  await visitWithUnifiedId(page);
+  await visitWithUnifiedId(page); // server-set for a year now
+  const before = await unifiedIdCookies(context);
+  await context.clearCookies({ name: 'pbjs-unifiedid' });
+  const sync = page.waitForResponse(response => new URL(response.url()).pathname === `${SID}/sync`, { timeout: 15_000 });
+  await visitWithUnifiedId(page);
+  // The pixel call restored it from the keeper…
+  expect((await (await sync).headerValues('set-cookie')).some(line => line.startsWith(`pbjs-unifiedid=${String(before['pbjs-unifiedid']?.value)};`))).toBe(true);
+  const wrote = (await unifiedIdWrites(page)).includes('pbjs-unifiedid');
+  const days = (await unifiedIdCookies(context))['pbjs-unifiedid']?.days ?? 0;
+  test.info().annotations.push({
+    type: 'pbjs-unifiedid after this page view',
+    description: wrote
+      ? `written from page script too (its fetch answered before the restore showed in document.cookie); ${days < 31 ? `script-set (${String(Math.round(days))} days)` : 'server-set: the Set-Cookie landed last'}`
+      : 'not written from page script: the restored value was there when Prebid.js stored the fetched one; server-set'
+  });
+  expect((await unifiedIdCookies(context))['pbjs-unifiedid']?.value).toBe(before['pbjs-unifiedid']?.value);
+  for (let view = 0; view < 2 && ((await unifiedIdCookies(context))['pbjs-unifiedid']?.days ?? 0) <= ONE_YEAR_ISH; view++) {
+    await visitWithUnifiedId(page);
+  }
+  const now = await unifiedIdCookies(context);
+  expect(now['pbjs-unifiedid']?.value).toBe(before['pbjs-unifiedid']?.value);
+  expect(now['pbjs-unifiedid']?.days).toBeGreaterThan(ONE_YEAR_ISH);
+});
 
 // Prebid.js's LiveIntent module (liveIntentIdSystem, with LiveConnect), as the page configures it: identity resolution
 // and the collector are stubs beside the page, so nothing goes to LiveIntent (the tests block *.liadm.com to prove
@@ -601,6 +625,105 @@ test('a deleted _lc2_fpi comes back from the keeper: LiveConnect mints a new one
   // The next page view, LiveConnect reads the old ID again.
   await visitOutsideGdpr(page);
   expect((await liveIntentCookie(context))?.value).toBe(original);
+});
+
+// Prebid.js's Lotame Panorama ID module (lotamePanoramaIdSystem), loaded with ?lotame=on, with storage.serverSet
+// (Prebid.js 11.56.0 and later) unless ?lotameServerSet=off. Its ID hosts are fixed in the module (id.crwdcntrl.net,
+// and c.ltmsphrcl.net in Safari, so in WebKit here), so these tests answer them from a stub in the browser
+// (page.route): nothing goes to Lotame. The module writes the profile ID _cc_id (9 months) from page script on the root
+// domain (sharedid.test here), and asks again when panoramaId_expiry has passed, sending _cc_id as fp. It would write
+// panoramaId and panoramaId_expiry as cookies too, but Lotame discloses them as local storage only, so the bundle's
+// storageControl blocks those cookie writes and they're kept in local storage. reflect sets _cc_id again from the server for 270 days, with restore. Local only:
+// the live deployments don't reflect _cc_id.
+const LOTAME = /^(?:_cc_id|panoramaId(?:_expiry)?)$/;
+const LOTAME_PROFILE = 'e2e-lotame-profile-0001';
+const LOTAME_PANORAMA_ID = 'e2e-lotame-panorama-id';
+const LOTAME_ON = '/?lotame=on';
+
+/** Answers Lotame's ID hosts with a fixed profile and Panorama ID, valid for a week; returns the `fp` each request sent. */
+async function stubLotame(page: Page): Promise<(string | null)[]> {
+  const sent: (string | null)[] = [];
+  await page.route(/^https:\/\/(?:id\.crwdcntrl\.net|c\.ltmsphrcl\.net)\//, async route => {
+    sent.push(new URL(route.request().url()).searchParams.get('fp'));
+    const origin = (await route.request().allHeaders())['origin'] ?? '';
+    await route.fulfill({
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' },
+      body: JSON.stringify({ profile_id: LOTAME_PROFILE, core_id: LOTAME_PANORAMA_ID, expiry_ts: Date.now() + 7 * DAY * 1000 })
+    });
+  });
+  return sent;
+}
+
+async function lotameCookie(context: BrowserContext): Promise<{ value: string; domain: string; days: number } | undefined> {
+  const found = (await context.cookies()).find(c => c.name === '_cc_id');
+  return found === undefined ? undefined : { value: found.value, domain: found.domain, days: (found.expires - Date.now() / 1000) / DAY };
+}
+
+/** The names of this page view's page-script writes to Lotame's cookies (deletions left out). */
+async function lotameWrites(page: Page): Promise<string[]> {
+  return [...new Set((await cookieWrites(page)).filter(write => !write.deletion && LOTAME.test(write.name)).map(write => write.name))].sort();
+}
+
+/** Makes the module ask Lotame again on the next page view: its stored Panorama ID expiry is gone. */
+async function expirePanoramaId(page: Page, context: BrowserContext): Promise<void> {
+  await context.clearCookies({ name: 'panoramaId_expiry' });
+  await page.evaluate(() => { localStorage.removeItem('panoramaId_expiry'); });
+}
+
+for (const serverSet of [true, false]) {
+  test(serverSet
+    ? 'Lotame\'s _cc_id is server-set for 270 days, and with storage.serverSet a refresh with the same profile doesn\'t write it from page script'
+    : 'without storage.serverSet, Lotame\'s refresh writes the unchanged _cc_id from page script again', async ({ page, context }) => {
+    test.skip(LIVE, 'local only: the live deployments don\'t reflect _cc_id');
+    const path = serverSet ? LOTAME_ON : `${LOTAME_ON}&lotameServerSet=off`;
+    const sent = await stubLotame(page);
+    await recordCookieWrites(page, LOTAME);
+    // First visit: the module asks Lotame (no fp yet) and writes _cc_id from page script.
+    await visitWithUnifiedId(page, path);
+    expect(sent).toEqual([null]);
+    expect(await lotameWrites(page)).toEqual(['_cc_id']);
+    expect((await lotameCookie(context))?.domain).toBe(`.${String(COOKIE_DOMAIN)}`);
+    // Next page view: the pixel call carries _cc_id and the worker sets it for 270 days; the Panorama ID is still
+    // fresh, so the module doesn't ask Lotame or write anything.
+    await visitWithUnifiedId(page, path);
+    expect(sent).toHaveLength(1);
+    expect(await lotameWrites(page)).toEqual([]);
+    const kept = await lotameCookie(context);
+    expect(kept?.value).toBe(LOTAME_PROFILE);
+    expect(kept?.days).toBeGreaterThan(268);
+    // panoramaId_expiry passes: the module asks Lotame again with fp=_cc_id and gets the same profile back.
+    await expirePanoramaId(page, context);
+    await visitWithUnifiedId(page, path);
+    expect(sent).toEqual([null, LOTAME_PROFILE]);
+    if (serverSet) {
+      // _cc_id isn't written from page script: it keeps the server's expiry.
+      expect(await lotameWrites(page)).toEqual([]);
+    } else {
+      // Every refresh writes _cc_id from page script (9 months; 7 days at most in Safari) until the next pixel call.
+      expect(await lotameWrites(page)).toEqual(['_cc_id']);
+    }
+    expect((await lotameCookie(context))?.value).toBe(LOTAME_PROFILE);
+    const exact = (await context.cookies()).filter(c => c.name === '_cc_id');
+    expect(exact).toHaveLength(1);
+  });
+}
+
+test('a deleted _cc_id comes back from the keeper on the pixel call, with no page-script write', async ({ page, context }) => {
+  test.skip(LIVE, 'local only: the live deployments don\'t reflect _cc_id');
+  await stubLotame(page);
+  await recordCookieWrites(page, LOTAME);
+  await visitWithUnifiedId(page, LOTAME_ON);
+  await visitWithUnifiedId(page, LOTAME_ON);
+  // Safari's cap on a script-set _cc_id, or a cleaner that leaves the HttpOnly keeper.
+  await context.clearCookies({ name: '_cc_id' });
+  const sync = page.waitForResponse(response => new URL(response.url()).pathname === `${SID}/sync`, { timeout: 15_000 });
+  await visitWithUnifiedId(page, LOTAME_ON);
+  expect((await (await sync).headerValues('set-cookie')).some(line => line.startsWith(`_cc_id=${LOTAME_PROFILE};`))).toBe(true);
+  expect(await lotameWrites(page)).toEqual([]);
+  const restored = await lotameCookie(context);
+  expect(restored?.value).toBe(LOTAME_PROFILE);
+  expect(restored?.days).toBeGreaterThan(268);
 });
 
 // The clickid module: a landing page's click ID, from Prebid.js's pixel call's Referer, kept in a server-set cookie.

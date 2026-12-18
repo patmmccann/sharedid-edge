@@ -73,9 +73,10 @@ const handler = createHandler({
     // writes it, readable by script, and restored from the keeper; and its consent hash, pbjs-unifiedid_cst, which the
     // User ID module reads on every page view (a missing one makes it fetch and write the ID again); and LiveIntent's
     // first-party ID, _lc2_fpi (and _lc2_fpi_meta), on the cookie domain, as LiveConnect writes them, the saved ID
-    // winning over a new one LiveConnect mints when the cookie is gone.
+    // winning over a new one LiveConnect mints when the cookie is gone; and Lotame's profile ID, _cc_id, on the cookie
+    // domain, where the Panorama ID module writes it (its root domain), as the reflect README's Lotame section says.
     SID_MODULE_CONFIG: JSON.stringify({
-      reflect: { cookies: [{ name: 'pbjs-unifiedid', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: 'pbjs-unifiedid_cst', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: '_lc2_fpi', maxAgeDays: 400, httpOnly: false, restore: true, prefer: 'backup' }, { name: '_lc2_fpi_meta', maxAgeDays: 400, httpOnly: false, restore: true }, { name: '_ga', maxAgeDays: 400, restore: true }] },
+      reflect: { cookies: [{ name: 'pbjs-unifiedid', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: 'pbjs-unifiedid_cst', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: '_lc2_fpi', maxAgeDays: 400, httpOnly: false, restore: true, prefer: 'backup' }, { name: '_lc2_fpi_meta', maxAgeDays: 400, httpOnly: false, restore: true }, { name: '_cc_id', maxAgeDays: 270, httpOnly: false, restore: true }, { name: '_ga', maxAgeDays: 400, restore: true }] },
       // ID5's test partner, and the cache cookie on the cookie domain.
       id5: { partner: 173, domain: 'sharedid.test' },
       // The cache cookie on the cookie domain; the partner token is in SID_MODULE_SECRETS, below.

@@ -9,6 +9,7 @@
     "sharedIdSystem",
     "unifiedIdSystem",
     "liveIntentIdSystem",
+    "lotamePanoramaIdSystem",
     "openxBidAdapter",
     "magniteBidAdapter",
     "tripleliftBidAdapter",

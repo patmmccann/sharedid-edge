@@ -30,7 +30,7 @@
           // Prebid.js's Unified ID, from the e2e page's tdid.json (a fixed test TDID), as on the e2e page.
           name: 'unifiedId',
           params: { url: '/tdid.json' },
-          storage: { type: 'cookie', name: 'pbjs-unifiedid', expires: 30 }
+          storage: { type: 'cookie', name: 'pbjs-unifiedid', expires: 30, serverSet: true }
         }]
       }
     });
