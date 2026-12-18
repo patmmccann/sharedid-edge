@@ -7,6 +7,7 @@
 // (and E2E_COOKIE_DOMAIN), it runs against a live deployment instead, with no local server.
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { Builder, type IWebDriverOptionsCookie as Cookie, type WebDriver } from 'selenium-webdriver';
 
@@ -24,8 +25,19 @@ const HOOK_TIMEOUT_MS = 60_000;
 const PAGE_LOAD_TIMEOUT_MS = 30_000;
 const SCRIPT_TIMEOUT_MS = 15_000;
 
+// Starting a session: right after the previous test's session ends, a new safaridriver can exit at launch or refuse the
+// session (Safari runs one automation session at a time). A failed start is retried, after a growing delay, on a new
+// safaridriver; nothing after the session has started is retried.
+const SESSION_START_ATTEMPTS = 4;
+const SESSION_RETRY_DELAY_MS = 1_000;
+const SAFARIDRIVER_READY_TIMEOUT_MS = 10_000;
+const SAFARIDRIVER_EXIT_TIMEOUT_MS = 10_000;
+
 let server: ChildProcess | undefined;
 let driver: WebDriver;
+/** The current test's session, until afterEach ends it. */
+let session: WebDriver | undefined;
+let safaridriver: ChildProcess | undefined;
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -62,6 +74,96 @@ async function startServer(): Promise<ChildProcess> {
   }, ok => ok, 15_000);
   assert.ok(up, 'server.ts did not start');
   return child;
+}
+
+/** A TCP port nothing listens on, from the OS. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      probe.close(() => {
+        if (address !== null && typeof address === 'object') resolve(address.port);
+        else reject(new Error('no free port'));
+      });
+    });
+  });
+}
+
+/** Resolves once `child` has exited, at once if it already has or never started. */
+function exited(child: ChildProcess): Promise<void> {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise(resolve => {
+    child.once('exit', () => { resolve(); });
+    child.once('error', () => { resolve(); });
+  });
+}
+
+/**
+ * Starts safaridriver on a free port, with its output in this process's log, and resolves with its URL once it answers
+ * `/status`. Rejects with its exit status if it exits first.
+ */
+async function startSafaridriver(): Promise<string> {
+  const port = await freePort();
+  const child = spawn('safaridriver', [`--port=${String(port)}`], { stdio: ['ignore', 'inherit', 'inherit'] });
+  safaridriver = child;
+  const url = `http://127.0.0.1:${String(port)}`;
+  let ended: string | undefined;
+  child.once('exit', (code, signal) => {
+    ended = code === null ? `killed with ${String(signal)}` : `exit status ${String(code)}`;
+  });
+  child.once('error', err => {
+    ended = err.message;
+  });
+  const ready = await poll(async () => {
+    if (ended !== undefined) return true;
+    try {
+      await fetch(`${url}/status`);
+      return true;
+    } catch {
+      return false;
+    }
+  }, ok => ok, SAFARIDRIVER_READY_TIMEOUT_MS);
+  if (ended !== undefined) throw new Error(`safaridriver ended at launch (${ended})`);
+  if (!ready) throw new Error(`safaridriver didn't answer on port ${String(port)} within ${String(SAFARIDRIVER_READY_TIMEOUT_MS)} ms`);
+  return url;
+}
+
+/** Stops the current safaridriver and waits for it to exit, so the next one starts after it. */
+async function stopSafaridriver(): Promise<void> {
+  const child = safaridriver;
+  safaridriver = undefined;
+  if (child === undefined) return;
+  child.kill('SIGTERM');
+  const gone = await Promise.race([exited(child).then(() => true), sleep(SAFARIDRIVER_EXIT_TIMEOUT_MS).then(() => false)]);
+  if (!gone) {
+    console.log(`safaridriver didn't exit within ${String(SAFARIDRIVER_EXIT_TIMEOUT_MS)} ms of SIGTERM; killing it`);
+    child.kill('SIGKILL');
+    await exited(child);
+  }
+}
+
+/**
+ * A new Safari session on a new safaridriver. A start that fails (safaridriver ending at launch, or refusing the
+ * session) is logged and retried on a fresh safaridriver after 1, 2, then 4 seconds, up to SESSION_START_ATTEMPTS times.
+ */
+async function startSession(): Promise<WebDriver> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const url = await startSafaridriver();
+      return await new Builder().forBrowser('safari').usingServer(url).build();
+    } catch (error) {
+      await stopSafaridriver();
+      const message = error instanceof Error ? error.message : String(error);
+      if (attempt >= SESSION_START_ATTEMPTS) {
+        throw new Error(`Safari session didn't start in ${String(attempt)} attempts; last: ${message}`, { cause: error });
+      }
+      const delay = SESSION_RETRY_DELAY_MS * 2 ** (attempt - 1);
+      console.log(`Safari session start failed (attempt ${String(attempt)} of ${String(SESSION_START_ATTEMPTS)}): ${message}; retrying in ${String(delay)} ms`);
+      await sleep(delay);
+    }
+  }
 }
 
 /** The cookies the browser holds for the page, HttpOnly ones included. */
@@ -143,14 +245,16 @@ before(async () => {
   if (live === undefined) server = await startServer();
 }, { timeout: HOOK_TIMEOUT_MS });
 
-after(() => {
+after(async () => {
+  await stopSafaridriver();
   server?.kill();
-});
+}, { timeout: HOOK_TIMEOUT_MS });
 
-// A new Safari session per test. deleteAllCookies() isn't enough for a clean slate: in Safari it left the HttpOnly
-// _pubcid_sv from one visit to the next, so the endpoint restored an earlier test's id.
+// A new Safari session, on its own safaridriver, per test. deleteAllCookies() isn't enough for a clean slate: in Safari
+// it left the HttpOnly _pubcid_sv from one visit to the next, so the endpoint restored an earlier test's id.
 beforeEach(async () => {
-  driver = await new Builder().forBrowser('safari').build();
+  session = await startSession();
+  driver = session;
   await driver.manage().setTimeouts({ pageLoad: PAGE_LOAD_TIMEOUT_MS, script: SCRIPT_TIMEOUT_MS });
   const caps = await driver.getCapabilities();
   console.log(`Safari ${String(caps.get('browserVersion'))} on ${String(caps.get('platformName'))}, against ${BASE}`);
@@ -159,8 +263,14 @@ beforeEach(async () => {
   assert.deepEqual((await cookies()).map(c => c.name), []);
 }, { timeout: HOOK_TIMEOUT_MS });
 
+// Ends the session, then stops safaridriver and waits for it to exit, so the next test's safaridriver starts after it.
 afterEach(async () => {
-  await driver.quit();
+  try {
+    await session?.quit();
+  } finally {
+    session = undefined;
+    await stopSafaridriver();
+  }
 }, { timeout: HOOK_TIMEOUT_MS });
 
 test('a first visit gets a long-lived server-set _pubcid and its HttpOnly copy, one of each, on the cookie domain', { timeout: TEST_TIMEOUT_MS }, async () => {
