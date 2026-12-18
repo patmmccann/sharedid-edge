@@ -32,12 +32,17 @@ const SESSION_START_ATTEMPTS = 4;
 const SESSION_RETRY_DELAY_MS = 1_000;
 const SAFARIDRIVER_READY_TIMEOUT_MS = 10_000;
 const SAFARIDRIVER_EXIT_TIMEOUT_MS = 10_000;
+// The time every attempt to start a session shares, within the hook's limit, which leaves the rest of beforeEach time
+// to run: no attempt starts, and no safaridriver is launched, after it.
+const SESSION_START_BUDGET_MS = 40_000;
 
 let server: ChildProcess | undefined;
 let driver: WebDriver;
 /** The current test's session, until afterEach ends it. */
 let session: WebDriver | undefined;
 let safaridriver: ChildProcess | undefined;
+/** Counts the hooks that end sessions; a session start begun under an earlier count gives up, launching nothing more. */
+let generation = 0;
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -100,12 +105,21 @@ function exited(child: ChildProcess): Promise<void> {
   });
 }
 
+/** Throws when the session start has run out of time, or a hook has since ended the test's session. */
+function checkStart(deadline: number, startedIn: number): void {
+  if (startedIn !== generation) throw new Error('the Safari session start was cancelled by a hook');
+  if (Date.now() >= deadline) throw new Error(`the Safari session start ran out of time (${String(SESSION_START_BUDGET_MS)} ms)`);
+}
+
 /**
  * Starts safaridriver on a free port, with its output in this process's log, and resolves with its URL once it answers
- * `/status`. Rejects with its exit status if it exits first.
+ * `/status`, by SAFARIDRIVER_READY_TIMEOUT_MS or `deadline`, whichever is sooner. Rejects with its exit status if it
+ * exits first.
  */
-async function startSafaridriver(): Promise<string> {
+async function startSafaridriver(deadline: number, startedIn: number): Promise<string> {
   const port = await freePort();
+  checkStart(deadline, startedIn);
+  const readyBy = Math.min(Date.now() + SAFARIDRIVER_READY_TIMEOUT_MS, deadline);
   const child = spawn('safaridriver', [`--port=${String(port)}`], { stdio: ['ignore', 'inherit', 'inherit'] });
   safaridriver = child;
   const url = `http://127.0.0.1:${String(port)}`;
@@ -119,14 +133,15 @@ async function startSafaridriver(): Promise<string> {
   const ready = await poll(async () => {
     if (ended !== undefined) return true;
     try {
-      await fetch(`${url}/status`);
+      // Bounded, so a safaridriver that accepts the connection and never answers counts as not ready.
+      await fetch(`${url}/status`, { signal: AbortSignal.timeout(Math.max(1, readyBy - Date.now())) });
       return true;
     } catch {
       return false;
     }
-  }, ok => ok, SAFARIDRIVER_READY_TIMEOUT_MS);
+  }, ok => ok, Math.max(0, readyBy - Date.now()));
   if (ended !== undefined) throw new Error(`safaridriver ended at launch (${ended})`);
-  if (!ready) throw new Error(`safaridriver didn't answer on port ${String(port)} within ${String(SAFARIDRIVER_READY_TIMEOUT_MS)} ms`);
+  if (!ready) throw new Error(`safaridriver didn't answer on port ${String(port)} in time`);
   return url;
 }
 
@@ -146,17 +161,28 @@ async function stopSafaridriver(): Promise<void> {
 
 /**
  * A new Safari session on a new safaridriver. A start that fails (safaridriver ending at launch, or refusing the
- * session) is logged and retried on a fresh safaridriver after 1, 2, then 4 seconds, up to SESSION_START_ATTEMPTS times.
+ * session) is logged and retried on a fresh safaridriver after 1, 2, then 4 seconds, up to SESSION_START_ATTEMPTS times,
+ * all within SESSION_START_BUDGET_MS. Once that has passed, or afterEach or after has run, it gives up: it starts no
+ * other attempt and quits a session that started late.
  */
 async function startSession(): Promise<WebDriver> {
+  const deadline = Date.now() + SESSION_START_BUDGET_MS;
+  const startedIn = generation;
   for (let attempt = 1; ; attempt++) {
     try {
-      const url = await startSafaridriver();
-      return await new Builder().forBrowser('safari').usingServer(url).build();
+      checkStart(deadline, startedIn);
+      const url = await startSafaridriver(deadline, startedIn);
+      const started = await new Builder().forBrowser('safari').usingServer(url).build();
+      if (startedIn !== generation) {
+        await started.quit();
+        throw new Error('the Safari session start was cancelled by a hook');
+      }
+      return started;
     } catch (error) {
-      await stopSafaridriver();
+      // A hook that cancelled this start has stopped this start's safaridriver, and may have started the next one.
+      if (startedIn === generation) await stopSafaridriver();
       const message = error instanceof Error ? error.message : String(error);
-      if (attempt >= SESSION_START_ATTEMPTS) {
+      if (attempt >= SESSION_START_ATTEMPTS || startedIn !== generation || Date.now() >= deadline) {
         throw new Error(`Safari session didn't start in ${String(attempt)} attempts; last: ${message}`, { cause: error });
       }
       const delay = SESSION_RETRY_DELAY_MS * 2 ** (attempt - 1);
@@ -246,6 +272,7 @@ before(async () => {
 }, { timeout: HOOK_TIMEOUT_MS });
 
 after(async () => {
+  generation++;
   await stopSafaridriver();
   server?.kill();
 }, { timeout: HOOK_TIMEOUT_MS });
@@ -263,8 +290,10 @@ beforeEach(async () => {
   assert.deepEqual((await cookies()).map(c => c.name), []);
 }, { timeout: HOOK_TIMEOUT_MS });
 
-// Ends the session, then stops safaridriver and waits for it to exit, so the next test's safaridriver starts after it.
+// Cancels a session start still running, ends the session, then stops safaridriver and waits for it to exit, so the next
+// test's safaridriver starts after it.
 afterEach(async () => {
+  generation++;
   try {
     await session?.quit();
   } finally {
