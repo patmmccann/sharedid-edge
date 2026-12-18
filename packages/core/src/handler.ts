@@ -2,7 +2,7 @@ import { AUTO_COOKIE_DOMAIN, DEFAULT_CONFIG, type SharedIdEdgeConfig } from './c
 import { HOSTNAME, hostKey } from './hosts.js';
 import { readConsent, storageDecision, storageDecisionWith, unreadableTcString, type ConsentContext, type ConsentSignal, type StorageDecision } from './consent.js';
 import { cookieValues, parseCookies, serializeCookie, type CookieOptions } from './cookies.js';
-import { checkFetching, forwardDecision, forwardedResponse, forwarder, MAX_FORWARD_BODY_BYTES, moduleFetchLimitMs, ownedPaths, ownerOf, type ForwardDecision, type ForwardFetch, type ModuleFetch, type OwnedPath } from './forwarding.js';
+import { checkFetching, forwardDecision, forwardedResponse, forwarder, MAX_FORWARD_BODY_BYTES, moduleFetchLimitMs, ownedPaths, ownerOf, type ForwardDecision, type ForwardFetch, type ModuleFetch, type OwnedPath, type OwnedPaths } from './forwarding.js';
 import { idFromSyncParam, isValidId, mintId } from './id.js';
 import { consentDenial, consentSignal, deepMerge, ModuleRegistry, optOutCookies, runModules, type EdgeModule, type ModuleCookie, type ModuleRunOutput } from './modules.js';
 import { trimEnd } from './text.js';
@@ -144,14 +144,23 @@ export function createHandler(options: HandlerOptions = {}): SharedIdEdgeHandler
   };
 }
 
+/** A forwarding module's `run` when its settings give no valid path: it throws, so the module reports `error`. */
+function invalidSettings(): never {
+  throw new TypeError('invalid forwarding paths');
+}
+
 /** The handler for one configuration. */
-function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, registry: ModuleRegistry): SharedIdEdgeHandler {
+function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, installed: ModuleRegistry): SharedIdEdgeHandler {
   const now = options.now ?? ((): Date => new Date());
   const newId = options.mintId ?? mintId;
   // The forwarding modules' paths, checked once per configuration: an overlap, or a forwarding module on an adapter
-  // that can't forward, throws a ConfigError here, which the adapters answer with a 500.
-  const owned: readonly OwnedPath[] = (globalThis as SnippetFlags).__SID_NO_FORWARDING__ === true ? []
-    : ownedPaths(base.modules.flatMap(name => registry.get(name) ?? []), base, base.basePath === '/' ? ROUTE_LIST : [base.basePath], options.forwardFetch !== undefined);
+  // that can't forward, throws a ConfigError here, which the adapters answer with a 500. A forwarding module whose
+  // settings are invalid owns no path, and its run is replaced so its /v1 report is `error`.
+  const forwarding: OwnedPaths = (globalThis as SnippetFlags).__SID_NO_FORWARDING__ === true ? { paths: [], invalid: [] }
+    : ownedPaths(base.modules.flatMap(name => installed.get(name) ?? []), base, base.basePath === '/' ? ROUTE_LIST : [base.basePath], options.forwardFetch !== undefined);
+  const owned: readonly OwnedPath[] = forwarding.paths;
+  const registry = (globalThis as SnippetFlags).__SID_NO_FORWARDING__ === true || forwarding.invalid.length === 0 ? installed
+    : new ModuleRegistry(installed.modules().map(module => (forwarding.invalid.includes(module.name) ? { ...module, run: invalidSettings } : module)));
   // A module that sends requests from `run` (`fetching`) on an adapter that can't: a ConfigError, as for forwarding.
   if ((globalThis as SnippetFlags).__SID_NO_FORWARDING__ !== true) checkFetching(base.modules.flatMap(name => registry.get(name) ?? []), options.forwardFetch !== undefined);
 

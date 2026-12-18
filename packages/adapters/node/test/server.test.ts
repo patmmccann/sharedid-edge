@@ -1,8 +1,9 @@
 import type { AddressInfo } from 'node:net';
-import type { Server } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { Socket } from 'node:net';
+import { IncomingMessage, request as httpRequest, type Server } from 'node:http';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineModule, resolveConfig } from '@sharedid-edge/core';
-import { createNodeServer, type NodeServerOptions } from '../src/index.js';
+import { createNodeServer, toWebRequest, type NodeServerOptions } from '../src/index.js';
 
 const UUID = 'c29cb2ae-769d-42f6-891a-f53cadee823d';
 let server: Server | undefined;
@@ -15,11 +16,45 @@ async function start(options: NodeServerOptions): Promise<string> {
 }
 
 afterEach(async () => {
+  if (server === undefined) return;
   await new Promise<void>(resolve => { server?.close(() => { resolve(); }); });
   server = undefined;
 });
 
 describe('node server', () => {
+  it('keeps the configured origin for origin-form and absolute-form request targets', () => {
+    const req = new IncomingMessage(new Socket());
+    req.method = 'GET';
+    req.url = '/_sid/v1?x=1';
+    expect(toWebRequest(req, 'https://www.example.com').url).toBe('https://www.example.com/_sid/v1?x=1');
+    req.url = '//attacker.example/_sid/v1?x=1';
+    expect(toWebRequest(req, 'https://www.example.com').url).toBe('https://www.example.com//attacker.example/_sid/v1?x=1');
+    req.url = 'http://attacker.example/_sid/v1?x=1';
+    expect(toWebRequest(req, 'https://www.example.com').url).toBe('https://www.example.com/_sid/v1?x=1');
+    req.method = 'OPTIONS';
+    req.url = '*';
+    expect(toWebRequest(req, 'https://www.example.com').url).toBe('https://www.example.com/*');
+  });
+
+  it('answers OPTIONS * with the 404 for paths outside the routes, without logging a failure', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { port } = new URL(await start({ config: resolveConfig({}) }));
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        const req = httpRequest({ host: '127.0.0.1', port, method: 'OPTIONS', path: '*' }, res => {
+          res.resume();
+          res.on('end', () => { resolve(res.statusCode); });
+        });
+        req.on('error', reject);
+        req.end();
+      });
+      expect(status).toBe(404);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it('serves the sync pixel with both cookies as separate Set-Cookie headers', async () => {
     const base = await start({ config: resolveConfig({}) });
     const response = await fetch(`${base}/_sid/sync?id=pubcid%253A${UUID}`);

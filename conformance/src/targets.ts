@@ -246,7 +246,7 @@ const NO_X25519 = "the runtime's Web Crypto has no X25519, which HPKE needs";
  * platform's own 404 for a path the module doesn't own.
  */
 const NO_FORWARDING = "the adapter doesn't support forwarding modules, and refuses one in SID_MODULES";
-const FORWARDING_FILES = ['module-tag-gateway.json', 'module-tag-gateway-gpc-anonymous.json', 'module-tag-gateway-invalid-config.json', 'module-id5.json', 'module-intentiq.json'];
+const FORWARDING_FILES = ['module-tag-gateway.json', 'module-tag-gateway-gpc-anonymous.json', 'module-tag-gateway-invalid-config.json', 'module-tag-gateway-dot-segment.json', 'module-id5.json', 'module-intentiq.json'];
 function forwardingFiles(reason: string, except: readonly string[] = []): [string, string][] {
   return FORWARDING_FILES.flatMap(file => {
     const parsed = JSON.parse(readFileSync(join(ROOT, 'conformance/cases', file), 'utf8')) as { readonly cases: readonly { readonly name: string }[] };

@@ -146,6 +146,9 @@ function readPublisherRestrictions(bits: readonly number[], start: number): numb
 
 function toBits(segment: string): number[] | undefined {
   if (segment.length === 0) return undefined;
+  // Padding is allowed only at the end. Ignoring characters after '=' could turn a malformed
+  // consent string into a grant.
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(segment)) return undefined;
   const bits: number[] = [];
   for (const char of segment) {
     const value = BASE64URL.indexOf(char === '+' ? '-' : char === '/' ? '_' : char);

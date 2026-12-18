@@ -7,7 +7,7 @@ These are the core settings, which every platform reads. The table is generated 
 <!-- generated:settings:start -->
 | Variable | Default | Description |
 | --- | --- | --- |
-| `SID_BASE_PATH` | `/_sid` | Path prefix the worker answers under. Must match your route. |
+| `SID_BASE_PATH` | `/_sid` | Path prefix the worker answers under. Must match your route; segments cannot be `.` or `..`. |
 | `SID_COOKIE_NAME` | `_pubcid` | The SharedID cookie; must match `storage.name` in Prebid.js. |
 | `SID_COOKIE_DOMAIN` | **required** | The domain Prebid.js writes the SharedID cookie on, which the worker's cookies must match: normally your registrable domain, `example.com` (Prebid.js picks the highest domain it can set a cookie on). `host-only` for cookies without a `Domain`, when Prebid.js writes them that way (a site served from an IP address, say). `auto` for the domain Prebid.js reports on each sync (`pixelCookieDomain: true`, Prebid.js 11.53.0 or later) when it's the request's host or a parent of it, else host-only: for one deployment serving many sites. See [Cookie domain `auto`](#cookie-domain-auto). Unset, every request gets a 500. |
 | `SID_MAX_AGE_DAYS` | `365` | Cookie lifetime in days, 1 to 400 (browsers cap at 400). |

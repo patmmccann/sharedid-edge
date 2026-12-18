@@ -42,6 +42,7 @@ describe('settings', () => {
       gpc: 'forward-anonymous'
     });
     expect(tagGatewaySettings({ tags: [{ id: 'AW-123456789', path: '/a/b' }] }).gpc).toBe('block');
+    expect(tagGatewaySettings({ tags: [{ id: 'G-1', path: '/.../a.b' }] }).tags[0]?.path).toBe('/.../a.b');
   });
 
   it('throws on anything else', () => {
@@ -54,6 +55,9 @@ describe('settings', () => {
       { tags: [{ id: 'G-1.evil.example', path: '/m' }] },
       { tags: [{ id: 'G-1', path: 'm' }] },
       { tags: [{ id: 'G-1', path: '/m/' }] },
+      { tags: [{ id: 'G-1', path: '/./m' }] },
+      { tags: [{ id: 'G-1', path: '/m/..' }] },
+      { tags: [{ id: 'G-1', path: '/m/../other' }] },
       { tags: [{ id: 'G-1', path: '/' }] },
       { tags: [{ id: 'G-1', path: '/m', host: 'x' }] },
       { tags: [{ id: 'G-1', path: '/m' }, { id: 'G-2', path: '/m/x' }] },

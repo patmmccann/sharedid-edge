@@ -64,6 +64,89 @@ describe('cmpSettings', () => {
 });
 
 describe('readCmp', () => {
+  describe('repeated fields', () => {
+    // Each CMP's cookie with the category read twice, `first` then `second` (the CMP's own values), and `extra` fields.
+    const formats = [
+      {
+        label: 'Cookiebot',
+        cmp: 'cookiebot',
+        grant: 'true',
+        refuse: 'false',
+        cookies: (first: string, second: string, extra = ''): Record<string, string> =>
+          ({ CookieConsent: cookiebot(`stamp:'x',necessary:true,marketing:${first},method:'explicit',ver:1,utc:1698057791350,marketing:${second}${extra}`) }),
+        unrelated: ',utc:1,ver:2,necessary:false'
+      },
+      {
+        label: 'OneTrust',
+        cmp: 'onetrust',
+        grant: '1',
+        refuse: '0',
+        cookies: (first: string, second: string, extra = ''): Record<string, string> =>
+          ({ OptanonConsent: optanon(`C0001:1,C0004:${first},C0004:${second}`, extra), OptanonAlertBoxClosed: CLOSED }),
+        unrelated: '&isGpcEnabled=1&version=1&hosts=x'
+      },
+      {
+        label: 'OneTrust, repeated groups fields',
+        cmp: 'onetrust',
+        grant: '1',
+        refuse: '0',
+        cookies: (first: string, second: string, extra = ''): Record<string, string> =>
+          ({ OptanonConsent: optanon(`C0001:1,C0004:${first}`, `&groups=${encodeURIComponent(`C0004:${second}`)}${extra}`), OptanonAlertBoxClosed: CLOSED }),
+        unrelated: '&isGpcEnabled=1&version=1&hosts=x'
+      },
+      {
+        label: 'CookieYes',
+        cmp: 'cookieyes',
+        grant: 'yes',
+        refuse: 'no',
+        cookies: (first: string, second: string, extra = ''): Record<string, string> =>
+          ({ 'cookieyes-consent': `${cookieyes('yes', first)},advertisement:${second}${extra}` }),
+        unrelated: ',consentid:other,consent:no,functional:yes,necessary:no'
+      }
+    ] as const;
+    const read = (format: (typeof formats)[number], cookies: Record<string, string>): ReturnType<typeof readCmp> =>
+      readCmp(jar(cookies), reader(format.cmp));
+
+    for (const format of formats) {
+      it(`${format.label}: a refusal among the values denies; identical grants grant; other values are unknown`, () => {
+        expect(read(format, format.cookies(format.refuse, format.grant))).toBe('denied');
+        expect(read(format, format.cookies(format.grant, format.refuse))).toBe('denied');
+        expect(read(format, format.cookies(format.refuse, format.refuse))).toBe('denied');
+        expect(read(format, format.cookies(format.grant, format.grant))).toBe('granted');
+        expect(read(format, format.cookies(format.grant, 'maybe'))).toBeUndefined();
+        expect(read(format, format.cookies('maybe', format.refuse))).toBe('denied');
+      });
+
+      it(`${format.label}: repeats of fields the decision doesn't read change nothing`, () => {
+        for (const [first, second, answer] of [[format.grant, format.grant, 'granted'], [format.refuse, format.refuse, 'denied']] as const) {
+          expect(read(format, format.cookies(first, second, format.unrelated))).toBe(answer);
+        }
+      });
+    }
+
+    it('Cookiebot: conflicting stamps or methods grant nothing, and refusals still count', () => {
+      for (const extra of [",stamp:'-1'", ",method:'implied'", ",stamp:'y'"]) {
+        expect(readCmp(jar({ CookieConsent: cookiebot(`stamp:'x',method:'explicit',marketing:true${extra}`) }), reader('cookiebot'))).toBeUndefined();
+        expect(readCmp(jar({ CookieConsent: cookiebot(`stamp:'x',method:'explicit',marketing:false${extra}`) }), reader('cookiebot'))).toBe('denied');
+      }
+      expect(readCmp(jar({ CookieConsent: cookiebot("stamp:'x',method:'explicit',marketing:true,method:'explicit',stamp:'x'") }), reader('cookiebot'))).toBe('granted');
+      expect(readCmp(jar({ CookieConsent: cookiebot("stamp:'-1',marketing:false,stamp:'-1'") }), reader('cookiebot'))).toBeUndefined();
+    });
+
+    it('OneTrust: a groups field that can\'t be decoded grants nothing, and readable refusals still count', () => {
+      const cookies = (groups: string): ReadonlyMap<string, string> => jar({ OptanonConsent: `isGpcEnabled=0&groups=C0004%3A0%ZZ&${groups}`, OptanonAlertBoxClosed: CLOSED });
+      expect(readCmp(cookies('groups=C0004%3A1'), reader('onetrust'))).toBeUndefined();
+      expect(readCmp(cookies('groups=C0004%3A0'), reader('onetrust'))).toBe('denied');
+    });
+
+    it('CookieYes: a conflicting action grants nothing, and refusals still count', () => {
+      expect(readCmp(jar({ 'cookieyes-consent': `${cookieyes('', 'yes')},action:yes` }), reader('cookieyes'))).toBeUndefined();
+      expect(readCmp(jar({ 'cookieyes-consent': `${cookieyes('', 'no')},action:yes` }), reader('cookieyes'))).toBe('denied');
+      expect(readCmp(jar({ 'cookieyes-consent': `${cookieyes('yes', 'yes')},action:yes` }), reader('cookieyes'))).toBe('granted');
+      expect(readCmp(jar({ 'cookieyes-consent': `${cookieyes('', 'no')},action:` }), reader('cookieyes'))).toBeUndefined();
+    });
+  });
+
   it('Cookiebot: true and false per category, as its server-side examples read them; implied consent grants nothing; -1 and no cookie are unknown', () => {
     expect(readCmp(jar({ CookieConsent: COOKIEBOT_EXPLICIT }), reader('cookiebot'))).toBe('granted');
     expect(readCmp(jar({ CookieConsent: COOKIEBOT_EXPLICIT }), reader('cookiebot', ['marketing', 'preferences']))).toBe('denied');
