@@ -2,9 +2,9 @@
 // apart from the entry point so they're unit-tested in Node.js: this module imports nothing from `fastly:*`.
 
 /**
- * `setReusableSandboxOptions`'s options (`fastly:experimental`, @fastly/js-compute 3.40 and later): when a sandbox that
+ * `setReusableSandboxOptions`'s options (`fastly:runtime`, @fastly/js-compute 4.3 and later): when a sandbox that
  * has answered a request is recycled rather than given the next one.
- * https://js-compute-reference-docs.edgecompute.app/docs/fastly:experimental/setReusableSandboxOptions
+ * https://js-compute-reference-docs.edgecompute.app/docs/fastly:runtime/setReusableSandboxOptions
  */
 export interface ReusableSandboxOptions {
   /** Requests a sandbox answers before it's recycled; 0 for no limit. Fastly's default is 1: no reuse. */

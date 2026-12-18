@@ -10,7 +10,7 @@
 // - A service without the config store linked answers 500, without cookies.
 // - One visitor's request leaves nothing for the next: two visitors in turn, with different cookies, click IDs and
 //   locations, each get only their own. With the --reusable-sandbox build (deploy/main.js imports
-//   fastly:experimental), Viceroy's log must show one sandbox answering both in turn; without it, a sandbox per request.
+//   fastly:runtime), Viceroy's log must show one sandbox answering both in turn; without it, a sandbox per request.
 //
 // The target reads the case convention: with SID_TRUST_PROXY the first X-Forwarded-For entry is the connecting
 // address, and later entries are what the visitor sent. Only loopback addresses are used, so this runs anywhere.
@@ -90,7 +90,7 @@ try {
 }
 
 const PACKAGE = join(import.meta.dirname, '..', '..', 'packages/adapters/fastly/deploy');
-const reusable = readFileSync(join(PACKAGE, 'main.js'), 'utf8').includes('fastly:experimental');
+const reusable = readFileSync(join(PACKAGE, 'main.js'), 'utf8').includes('fastly:runtime');
 console.log(`# fastly: one visitor's request leaves nothing for the next (${reusable ? 'reusable sandboxes' : 'a sandbox per request'})`);
 {
   // With SID_TRUST_PROXY, the relay sends each visitor's request from the X-Forwarded-For address, located as the cf-*

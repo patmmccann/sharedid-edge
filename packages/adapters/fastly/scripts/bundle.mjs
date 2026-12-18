@@ -7,7 +7,7 @@
 // scripts/bundle-adapter.mjs. And this adapter's own:
 //   --reusable-sandbox  bundle src/reusable.ts instead: the same service with Fastly's reusable sandboxes on
 //                   (experimental), so one sandbox answers several requests in turn. Off by default; the default bundle
-//                   must not import fastly:experimental, and this checks it doesn't.
+//                   must not import fastly:runtime, which has setReusableSandboxOptions, and this checks it doesn't.
 //   --reusable-sandbox-option <name>=<integer>  override a default of src/sandbox.ts (repeatable): maxRequests,
 //                   betweenRequestTimeoutMs, maxMemoryMiB or sandboxTimeoutMs. Needs --reusable-sandbox.
 import { readdirSync } from 'node:fs';
@@ -70,9 +70,9 @@ const { outdir, outfile, args } = await bundleAdapter({
 });
 
 // The bundle may import nothing but Fastly's modules: anything else wouldn't resolve when it's compiled. Only the
-// reusable-sandbox build may import the experimental one.
+// reusable-sandbox build may import fastly:runtime, for setReusableSandboxOptions.
 const reusable = args['reusable-sandbox'] === true;
-checkImports(outfile, name => name.startsWith('fastly:') && (reusable || name !== 'fastly:experimental'), 'Fastly Compute (fastly:experimental only with --reusable-sandbox)');
+checkImports(outfile, name => name.startsWith('fastly:') && (reusable || name !== 'fastly:runtime'), 'Fastly Compute (fastly:runtime only with --reusable-sandbox)');
 
 const files = readdirSync(outdir).sort();
 if (files.join(',') !== 'main.js') {
