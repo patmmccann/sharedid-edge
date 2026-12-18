@@ -12,7 +12,7 @@ The Fastly Compute adapter (`@sharedid-edge/fastly`): a Compute service, written
 - `src/builtins.d.ts`: types for the `fastly:*` modules `main.ts` and `reusable.ts` import.
 - `scripts/bundle.mjs`: esbuild bundle to `deploy/main.js` with `fastly:*` external, alone in `deploy/`, with the size budget; it fails if the bundle imports anything but `fastly:*`, or `fastly:runtime` without `--reusable-sandbox`. Its own options (`--reusable-sandbox`, `--reusable-sandbox-option <name>=<n>`) go through `bundleAdapter`'s `args` and `variant` in `scripts/bundle-adapter.mjs`.
 - `scripts/wasm.mjs`: compiles `deploy*/main.js` to `main.wasm` with the SDK pinned in `toolchain/package.json` (exact version, with its own lockfile), installing it there with `npm ci` when it's missing or another version. Reports the size and fails above Fastly's 100 MB package limit.
-- `toolchain/`: the SDK's separate install (about 500 MB with Wizer, weval and Wasmtime). Not a workspace package; keep it out of the root install. Upgrade the SDK deliberately: change the exact version, regenerate the lockfile (`npm install` in `toolchain/`), and run `npm run conformance:fastly`.
+- `toolchain/`: the SDK's separate install (about 500 MB with Wizer and weval). Not a workspace package; keep it out of the root install. Upgrade the SDK deliberately: change the exact version, regenerate the lockfile (`npm install` in `toolchain/`), and run `npm run conformance:fastly`.
 - `fastly.toml`: the package manifest, and `[local_server]` stand-ins for a local run in Viceroy. Nothing in it reaches a deployed service.
 
 Rules:
