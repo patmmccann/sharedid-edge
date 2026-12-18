@@ -16,6 +16,7 @@ The module never changes, returns or logs the values. It only sets cookies, and 
 - [Walkthrough: make your Prebid.js user IDs sticky](#walkthrough-make-your-prebidjs-user-ids-sticky)
 - [Make Prebid.js's Unified ID sticky and server-set](#make-prebidjss-unified-id-sticky-and-server-set)
 - [Make LiveIntent's first-party ID sticky](#make-liveintents-first-party-id-sticky)
+- [Make Lotame's Panorama ID sticky](#make-lotames-panorama-id-sticky)
 - [Duplicates](#duplicates)
 - [Restore Google Analytics and Ads cookies after Safari deletes them (`_ga`, `_gcl_aw`, `_gcl_au`)](#restore-google-analytics-and-ads-cookies-after-safari-deletes-them-_ga-_gcl_aw-_gcl_au)
 - [The keeper cookie](#the-keeper-cookie)
@@ -307,6 +308,45 @@ So keep `pbjs-unifiedid_cst` server-set (above), don't use `refreshInSeconds` wi
 - The module's `liCollectConfig.fpiExpirationDays` setting doesn't change the cookie's lifetime with LiveConnect 7.2.
 
 **How LiveConnect writes it.** In the browser tests (Prebid.js 11.60.0, Chromium, Firefox and WebKit), LiveConnect writes `_lc2_fpi` from page script on **every** page view, with the same value, while Prebid.js's User ID module starts, so before the pixel call: the call carries it, and the worker's `Set-Cookie` lands last. Every page view ends with the cookie server-set, for 400 days, which is what Safari keeps. No change to Prebid.js or LiveConnect is needed for this.
+
+## Make Lotame's Panorama ID sticky
+
+**The problem.** Prebid.js's [Lotame Panorama ID module](https://docs.prebid.org/dev-docs/modules/userid-submodules/lotame.html) (`lotamePanoramaIdSystem`) keeps Lotame's 9-month profile ID in the first-party cookie `_cc_id`, written with `document.cookie` on your root domain (`.example.com`). That cookie is what keeps the Panorama ID stable: when the Panorama ID expires, the module asks Lotame again and sends `_cc_id` as `fp`, and Lotame answers with the same Panorama ID. In Safari the module asks Lotame's cookieless host (`c.ltmsphrcl.net`), so `_cc_id` is all there is to go on. Safari caps it at 7 days, along with the copy the module keeps in local storage. A visitor who comes back after 8 days has no `_cc_id`, and gets a new Panorama ID.
+
+**The fix.** Have the worker set `_cc_id` from your own domain on Prebid.js's pixel call, and tell the module a server keeps it:
+
+```json
+{
+  "reflect": {
+    "cookies": [
+      { "name": "_cc_id", "maxAgeDays": 270, "httpOnly": false, "restore": true }
+    ]
+  }
+}
+```
+
+```js
+{
+  name: 'lotamePanoramaId',
+  storage: { type: 'cookie&html5', name: 'panoramaId', serverSet: true }
+}
+```
+
+- **No `domain`:** the cookie gets `SID_COOKIE_DOMAIN`'s domain. That's where the module writes `_cc_id` when `SID_COOKIE_DOMAIN` is your registrable domain (as Prebid.js needs for SharedID). Check that there's one `_cc_id` in the developer tools, with a Domain of `.example.com`.
+- **`maxAgeDays: 270`:** the module's own 9 months.
+- **`httpOnly: false`:** the module reads `_cc_id` from script.
+- **`restore: true`:** if `_cc_id` is deleted, the next pixel call sets the saved value again from the [keeper](#the-keeper-cookie). The module doesn't notice a missing `_cc_id` until its Panorama ID expires, so the restore usually lands first. If the local storage the module keeps is gone too (as Safari's cap leaves it), the module asks Lotame straight away, without `fp`. Lotame may then return a new profile ID, which the module writes from script and which wins (the default `prefer`).
+- **`serverSet: true`** (Prebid.js 11.56.0 and later): when Lotame returns the profile ID `_cc_id` already holds, the module doesn't write it from script again, so the server's expiry stands. The same goes for the `panoramaId` cookie. A different value is still written. `panoramaId_expiry` changes on every refresh, so it's always written. Without the flag, every refresh rewrites `_cc_id` from script, which makes it script-set (capped at 7 days in Safari) until the next pixel call sets it from the server again. **Set it only with `reflect` on `_cc_id`:** with the flag on, script no longer renews an unchanged `_cc_id`, so its lifetime depends on the server. With debug logging on, the module notes once per page that `serverSet` is on.
+- **`storage` is needed for `serverSet`.** With `storage` configured, the module manages `panoramaId` itself, and the User ID module keeps no copy of its own. The module's `storage.name` must be `panoramaId`.
+- **`panoramaId` and `panoramaId_expiry` don't need reflecting.** As long as `_cc_id` survives, an expired or missing Panorama ID is fetched again with `fp` and comes back the same. With Prebid.js's `storageControl` module, they aren't cookies at all: Lotame discloses them as local storage only, so `storageControl` blocks the module's cookie writes for them, and they're kept in local storage.
+
+**Verify.** Load two pages, then in the developer tools:
+
+- **Network:** the second page view's `/_sid/sync` response has `Set-Cookie: _cc_id=…; Max-Age=23328000; Expires=…; Path=/; Domain=example.com; SameSite=Lax; Secure`, with the value the request's `Cookie` header carried.
+- **Application (Storage in Safari), Cookies:** one `_cc_id`, its **Expires** 270 days out.
+- **After the Panorama ID expires** (`panoramaId_expiry` in local storage, a Unix time in milliseconds): the module's request to Lotame carries `fp=` with your `_cc_id`, and `_cc_id` keeps its 270-day expiry. A page-script write would reset it to the module's own 9 months, and to 7 days in Safari.
+
+The [browser tests](../../../e2e/AGENTS.md) check this with Prebid.js 11.60.0 and Lotame's hosts answered by a stub, in Chromium, Firefox and WebKit. They check that the unchanged `_cc_id` isn't written from page script when the module asks again (and is, without `serverSet`), and that a deleted `_cc_id` comes back from the keeper.
 
 ## Duplicates
 
