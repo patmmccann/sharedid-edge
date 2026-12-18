@@ -133,6 +133,12 @@ describe('readCmp', () => {
       expect(readCmp(jar({ CookieConsent: cookiebot("stamp:'-1',marketing:false,stamp:'-1'") }), reader('cookiebot'))).toBeUndefined();
     });
 
+    it('OneTrust: a groups field that can\'t be decoded grants nothing, and readable refusals still count', () => {
+      const cookies = (groups: string): ReadonlyMap<string, string> => jar({ OptanonConsent: `isGpcEnabled=0&groups=C0004%3A0%ZZ&${groups}`, OptanonAlertBoxClosed: CLOSED });
+      expect(readCmp(cookies('groups=C0004%3A1'), reader('onetrust'))).toBeUndefined();
+      expect(readCmp(cookies('groups=C0004%3A0'), reader('onetrust'))).toBe('denied');
+    });
+
     it('CookieYes: a conflicting action grants nothing, and refusals still count', () => {
       expect(readCmp(jar({ 'cookieyes-consent': `${cookieyes('', 'yes')},action:yes` }), reader('cookieyes'))).toBeUndefined();
       expect(readCmp(jar({ 'cookieyes-consent': `${cookieyes('', 'no')},action:yes` }), reader('cookieyes'))).toBe('denied');

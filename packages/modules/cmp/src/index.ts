@@ -168,14 +168,17 @@ function onetrust(cookies: Cookies, reader: CmpReader): Answer {
   if (raw === undefined || closed === undefined || closed === '') return undefined;
   const groups: Fields = new Map();
   // Read by hand rather than with URLSearchParams, which not every platform has (EdgeWorkers doesn't). Every `groups`
-  // field counts, so a repeated one can't hide a refusal.
+  // field counts, so a repeated one can't hide a refusal; one that can't be decoded blocks grants.
+  let grants = true;
   for (const field of raw.split('&').filter(pair => pair.startsWith('groups='))) {
-    for (const entry of (decoded(field.slice('groups='.length).replaceAll('+', ' ')) ?? '').split(',')) {
+    const text = decoded(field.slice('groups='.length).replaceAll('+', ' '));
+    if (text === undefined) grants = false;
+    for (const entry of (text ?? '').split(',')) {
       const colon = entry.lastIndexOf(':');
       if (colon > 0) addField(groups, entry.slice(0, colon), entry.slice(colon + 1));
     }
   }
-  return all(reader.categories.map(group => category(groups, group, '1', '0')));
+  return all(reader.categories.map(group => category(groups, group, '1', '0', grants)));
 }
 
 /**
