@@ -350,7 +350,7 @@ Only set `serverSet` when the worker really reflects `pbjs-unifiedid`: with the 
 - **Application (Storage in Safari), Cookies:** one `_cc_id`, its **Expires** 270 days out.
 - **After the Panorama ID expires** (`panoramaId_expiry` in local storage, a Unix time in milliseconds): the module's request to Lotame carries `fp=` with your `_cc_id`, and `_cc_id` keeps its 270-day expiry. A page-script write would reset it to the module's own 9 months, and to 7 days in Safari.
 
-The [browser tests](../../../e2e/AGENTS.md) check this with Prebid.js 11.60.0 and Lotame's hosts answered by a stub, in Chromium, Firefox and WebKit. They check that the unchanged `_cc_id` isn't written from page script when the module asks again (and is, without `serverSet`), and that a deleted `_cc_id` comes back from the keeper.
+The [browser tests](../../../e2e/AGENTS.md) check this with Prebid.js 11.60.0 and Lotame's hosts answered by a stub, in Chromium, Firefox and WebKit. They check that the unchanged `_cc_id` isn't written from page script when the module asks again (and is, without `serverSet`), and that a deleted `_cc_id` comes back from the keeper. On the live test deployments, which reflect `_cc_id` as above, they check against Lotame's real ID hosts that the profile ID Lotame gives is set from the server for 270 days, and that a deleted `_cc_id` comes back with it. The test page loads the module only with `?lotame=on`.
 
 ## Duplicates
 

@@ -79,7 +79,7 @@
       }
     },
     // The Prebid.js browser tests (e2e/), next to the test page the e2e/site Worker serves on the same hostname,
-    // configured as e2e/server.ts configures core locally: no pixel caching, reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash) and _ga, and clickid.
+    // configured as e2e/server.ts configures core locally: no pixel caching, reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash), LiveIntent's _lc2_fpi, Lotame's _cc_id and _ga, and clickid.
     "e2e": {
       "name": "sharedid-edge-e2e",
       "workers_dev": false,
@@ -97,7 +97,7 @@
         "SID_SYNC_CACHE_SECONDS": "0",
         "SID_MODULES": "reflect,clickid",
         "SID_SYNC_MODULES": "",
-        "SID_MODULE_CONFIG": "{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_lc2_fpi\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true,\"prefer\":\"backup\"},{\"name\":\"_lc2_fpi_meta\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]}}",
+        "SID_MODULE_CONFIG": "{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_lc2_fpi\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true,\"prefer\":\"backup\"},{\"name\":\"_lc2_fpi_meta\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true},{\"name\":\"_cc_id\",\"maxAgeDays\":270,\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]}}",
         "SID_MODULE_TIMEOUT_MS": "50",
         "SID_SKIP_BOTS": "",
         "SID_SKIP_BOTS_SCORE": "",

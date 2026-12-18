@@ -86,7 +86,8 @@ configure() {
   case "$1" in
     e2e)
       # As the Cloudflare e2e environment (packages/adapters/cloudflare/wrangler.jsonc, env.e2e): no pixel caching,
-      # reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash, host-only) and _ga, and clickid; plus
+      # reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash, host-only), LiveIntent's _lc2_fpi,
+      # Lotame's _cc_id and _ga, and clickid; plus
       # ip and geo, which check-live-site reads, and
       # ua and bot (with missingHeaders) for the live demo's device and bot rows, with SID_SKIP_BOTS=declared: a client
       # that names itself as a bot gets none from /_sid/v1 (the e2e tests check it, with E2E_MODULES=ua,bot).
@@ -102,7 +103,7 @@ configure() {
       set_env SID_MODULES "$modules"
       set_env SID_MODULE_TIMEOUT_MS 200
       set_env SID_SKIP_BOTS declared
-      set_env SID_MODULE_CONFIG "{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_lc2_fpi\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true,\"prefer\":\"backup\"},{\"name\":\"_lc2_fpi_meta\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]},\"bot\":{\"missingHeaders\":true}$encrypted_ip}"
+      set_env SID_MODULE_CONFIG "{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_lc2_fpi\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true,\"prefer\":\"backup\"},{\"name\":\"_lc2_fpi_meta\",\"maxAgeDays\":400,\"httpOnly\":false,\"restore\":true},{\"name\":\"_cc_id\",\"maxAgeDays\":270,\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]},\"bot\":{\"missingHeaders\":true}$encrypted_ip}"
       ;;
     conformance)
       # The defaults; SID_COOKIE_DOMAIN has none.
