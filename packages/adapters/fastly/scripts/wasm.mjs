@@ -2,7 +2,7 @@
 // (@fastly/js-compute, pinned in toolchain/package.json): the WebAssembly a Fastly Compute package runs, with the
 // JavaScript engine (SpiderMonkey, in Fastly's StarlingMonkey runtime) and the bundle, pre-initialized at build time.
 //
-// The SDK is a separate install in toolchain/ (about 500 MB: Wizer, weval and Wasmtime), kept out of the workspace so
+// The SDK is a separate install in toolchain/ (about 500 MB: Wizer and weval), kept out of the workspace so
 // `npm ci` at the root doesn't download it. This script installs it from toolchain/package-lock.json on first use, or
 // when the installed version isn't the pinned one.
 //
@@ -34,7 +34,9 @@ const sdk = join(toolchain, 'node_modules/@fastly/js-compute');
 const installed = existsSync(join(sdk, 'package.json')) ? JSON.parse(readFileSync(join(sdk, 'package.json'), 'utf8')).version : undefined;
 if (installed !== pinned) {
   console.log(`Installing @fastly/js-compute ${pinned} in ${basename(root)}/toolchain (npm ci)`);
-  const npm = spawnSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: toolchain, stdio: 'inherit', shell: process.platform === 'win32' });
+  // FASTLY_SKIP_WASMTIME_INSTALL: the SDK's install script downloads a Wasmtime binary from GitHub, which only
+  // --disable-aot builds use; this build doesn't, so the install needs no download beyond npm's.
+  const npm = spawnSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: toolchain, stdio: 'inherit', shell: process.platform === 'win32', env: { ...process.env, FASTLY_SKIP_WASMTIME_INSTALL: '1' } });
   if (npm.status !== 0) throw new Error('npm ci in toolchain/ failed');
 }
 

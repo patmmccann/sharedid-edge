@@ -31,9 +31,9 @@ declare module 'fastly:backend' {
   export function enforceExplicitBackends(defaultBackend?: string): void;
 }
 
-/** https://js-compute-reference-docs.edgecompute.app/docs/fastly:experimental/setReusableSandboxOptions */
-declare module 'fastly:experimental' {
-  /** Experimental. Only during build-time initialization, not while handling a request. */
+/** https://js-compute-reference-docs.edgecompute.app/docs/fastly:runtime/setReusableSandboxOptions */
+declare module 'fastly:runtime' {
+  /** Only during build-time initialization, not while handling a request. */
   export function setReusableSandboxOptions(options: {
     maxRequests?: number;
     betweenRequestTimeoutMs?: number;

@@ -232,17 +232,6 @@ export async function startFastlyTarget(options: FastlyTargetOptions): Promise<(
   // The readiness check comes from 127.0.0.1; without an entry of its own, it has no location.
   if (!viceroys.v4.geo.has('127.0.0.1')) viceroys.v4.geo.set('127.0.0.1', []);
 
-  const stopAll = async (): Promise<void> => {
-    await Promise.all([viceroys.v4.stop(), viceroys.v6.stop()]);
-    rmSync(dir, { recursive: true, force: true });
-  };
-  try {
-    await Promise.all([viceroys.v4.start(), ...(viceroys.v6.geo.size > 0 ? [viceroys.v6.start()] : [])]);
-  } catch (error) {
-    await stopAll();
-    throw error;
-  }
-
   const relay = async (req: IncomingMessage): Promise<Relayed> => {
     const { address, geo } = source(req.headers);
     const viceroy = viceroyFor(address);
@@ -267,11 +256,20 @@ export async function startFastlyTarget(options: FastlyTargetOptions): Promise<(
     return viceroy.forward(req.method ?? 'GET', req.url ?? '/', address, headers, await readBody(req));
   };
 
-  // One request at a time, since one may restart Viceroy.
+  // One request at a time, since one may restart Viceroy. The relay takes its port before Viceroy starts: the readiness
+  // checks connect from ephemeral ports, and one of them could otherwise take `options.port` first (EADDRINUSE).
   const closeRelay = serveRelay(options.port, 'Viceroy relay failed', relay, true);
-
-  return async () => {
+  const stopAll = async (): Promise<void> => {
     await closeRelay();
-    await stopAll();
+    await Promise.all([viceroys.v4.stop(), viceroys.v6.stop()]);
+    rmSync(dir, { recursive: true, force: true });
   };
+  try {
+    await Promise.all([viceroys.v4.start(), ...(viceroys.v6.geo.size > 0 ? [viceroys.v6.start()] : [])]);
+  } catch (error) {
+    await stopAll();
+    throw error;
+  }
+
+  return stopAll;
 }

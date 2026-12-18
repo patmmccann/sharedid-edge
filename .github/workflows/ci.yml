@@ -172,8 +172,10 @@ jobs:
       matrix:
         reusable: [false, true]
     env:
-      VICEROY_VERSION: 0.22.0
-      VICEROY_SHA256: 03f66f27275e8adc0c1857c4f571bd6f5ae997e38cc43760b19c6840a92b298d
+      # 0.23.0 or later: in 0.22.0, the request after a HEAD in a reused sandbox sometimes lost its connection (a 502
+      # from the relay), about once in 4,000 requests of sync.json's sequence.
+      VICEROY_VERSION: 0.23.0
+      VICEROY_SHA256: d2e3e304958c5157cc3a06cc16318ca6f263d0573f37de4ddf3955636d3f96b6
     steps:
       - uses: actions/checkout@v7
         with:
