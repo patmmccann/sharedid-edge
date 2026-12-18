@@ -90,6 +90,15 @@ describe('createAzureHandler', () => {
     expect(plain.cookies[0]?.secure).toBeUndefined();
   });
 
+  it('keeps publicOrigin\'s host when the path starts with //', async () => {
+    const seen: string[] = [];
+    const probe = defineModule({ name: 'probe', run: ({ url }) => { seen.push(url.href); return undefined; } });
+    const handler = createAzureHandler({ config: resolveConfig({ SID_MODULES: 'probe' }), modules: [probe], publicOrigin: 'https://www.example.com' });
+    const result = await handler(frontDoorRequest({ path: '//evil.example/_sid/v1', query: 'a=1' }));
+    expect(result.status).toBe(404);
+    expect(seen).toEqual([]);
+  });
+
   it('answers HEAD without a body, and other methods with 405', async () => {
     const handler = createAzureHandler({ config: resolveConfig({}) });
     const head = await handler(frontDoorRequest({ method: 'HEAD' }));
