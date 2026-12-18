@@ -255,16 +255,23 @@ function forwardingFiles(reason: string, except: readonly string[] = []): [strin
   });
 }
 /**
- * AWS Emulator's Lambda runtime has no fetch (aws-emulator-runtime.ts fills in only what the other modules use), so the
- * tag-gateway cases that reach the gateway fail there; the blocked ones, and the GDPR-by-location one (no location),
- * don't. Lambda's nodejs24.x runtime has fetch, and the lambda target passes them.
+ * The function runs inside AWS Emulator, outside the suite's processes, so the upstream stand-in can't answer its
+ * forwarding requests, and aws-emulator.ts refuses them rather than let them reach the internet: the tag-gateway cases
+ * that reach the gateway fail there; the blocked ones, and the GDPR-by-location one (no location), don't. The lambda
+ * target passes them.
  */
-const NO_FETCH = "AWS Emulator's Lambda runtime has no fetch, which forwarding needs (Lambda's nodejs24.x has it)";
-const NO_FETCH_OR_CLIENT_IP = `${NO_FETCH}, and ${CLIENT_IP}`;
+const NO_STAND_IN = "the function runs inside AWS Emulator, where the suite's stand-in for forwarding requests can't answer them";
+const NO_STAND_IN_OR_CLIENT_IP = `${NO_STAND_IN}, and ${CLIENT_IP}`;
+/**
+ * AWS Emulator's function URL hands the function the Cookie header both in `cookies` and in `headers`; on AWS it's only in
+ * `cookies`. The adapter joins the two, as payload format 2.0 needs, so the function sees each cookie twice, and the
+ * reflect module, taking them for a host-only copy next to a domain one, deletes the host-only copy as well.
+ */
+const COOKIES_TWICE = "AWS Emulator's function URL passes the Cookie header in headers as well as cookies, so the function sees each cookie twice";
 
 const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, string>>>>> = {
   'lambda-aws-emulator': Object.fromEntries([
-    ...limited('module-tag-gateway.json', NO_FETCH, [
+    ...limited('module-tag-gateway.json', NO_STAND_IN, [
       "forwards a measurement hit to the tag's gateway host, with the client IP and location from the platform and only Google's cookies",
       'forwards an IPv6 client address in full',
       'forwards a POST hit as a POST',
@@ -277,19 +284,19 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, s
       'forwards without the client IP or precise location with a US privacy opt-out of sale'
     ]),
     ...limited('module-tag-gateway.json', NO_LOCATION, ['forwards nothing for an EU visitor without a TC string']),
-    ...limited('module-tag-gateway-gpc-anonymous.json', NO_FETCH, [
+    ...limited('module-tag-gateway-gpc-anonymous.json', NO_STAND_IN, [
       'forwards a hit with Global Privacy Control anonymously: no client IP or location',
       'serves the tag script with Global Privacy Control',
       'forwards the client IP and location as usual without Global Privacy Control'
     ]),
     // The id5 module asks ID5 only from a routable client IP, and there the client IP is the loopback address.
-    ...limited('module-id5.json', NO_FETCH_OR_CLIENT_IP, [
+    ...limited('module-id5.json', NO_STAND_IN_OR_CLIENT_IP, [
       'fetches the ID5 ID with the client IP, user agent and SharedID, returns it in eids and caches it',
       'fetches it on /sync too, where only the cache cookie is set',
       "fetches it where GDPR applies with ID5's vendor consent, purposes 1 and 2, and Special Feature 1"
     ]),
     // So does the intentiq module.
-    ...limited('module-intentiq.json', NO_FETCH_OR_CLIENT_IP, [
+    ...limited('module-intentiq.json', NO_STAND_IN_OR_CLIENT_IP, [
       'fetches the IntentIQ IDs with the client IP, user agent, site and SharedID, returns them in eids and caches them',
       'fetches them on /sync too, where only the cache cookie is set',
       "fetches them where GDPR applies with IntentIQ's vendor consent, sending the TC string in the gdpr-consent header",
@@ -388,6 +395,36 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, s
       "a site's fixed domain wins over the deployment's auto",
       'a module cookie on "domain": "auto" follows cookie_domain',
       'opt-out deletes the ID cookies on the site and every domain above it'
+    ]),
+    ...limited('module-reflect-keeper.json', COOKIES_TWICE, [
+      'saves present cookies in the keeper, {_ga, _gcl_au} in configured order, and refreshes them',
+      'restores missing _ga and _gcl_aw from a keeper of {_ga, _gcl_aw, _gcl_au}; the present _gcl_au wins and is saved',
+      'overwrites a malformed keeper with {_ga}',
+      'restores missing _ga and _gcl_au from a keeper of {_ga, _gcl_au} on /sync, and refreshes the keeper'
+    ]),
+    ...limited('module-reflect-per-cookie.json', COOKIES_TWICE, [
+      'backs each restore cookie up in its own HttpOnly backup, and sets no keeper',
+      "restores a missing cookie from its backup, on Prebid.js's sync call"
+    ]),
+    ...limited('module-reflect-prefer.json', COOKIES_TWICE, [
+      'older: restores the saved _ga and _gcl_au (1700000000) over re-minted ones (1750000000), and keeps {_ga, _gcl_au}',
+      'older: present values older than the saved ones win and replace them with {_ga, _gcl_au}',
+      "older: on equal times the browser's _ga wins over the saved GA1.2 one, and {_ga} is kept",
+      "older: a present _ga with a far-future time doesn't parse, so it wins as with browser, and {_ga: far-future} is kept",
+      "older: a present _ga that doesn't parse wins as with browser, and {_ga: GA1.1.custom} is kept",
+      'older with format ga: restores the saved site_ga over a re-minted one, and keeps {site_ga}',
+      'backup: restores the saved uid1 byte for byte over the present one, restores the missing _ga, and keeps {_ga, uid1}',
+      'backup: with nothing saved, the present uid1 is reflected and {uid1} is kept'
+    ]),
+    ...limited('module-reflect.json', COOKIES_TWICE, [
+      'reflects uid1 byte for byte with Domain=.example.com and a new Max-Age',
+      "reflects on /sync (Prebid.js's pixelUrl call), with the pixel response otherwise unchanged"
+    ]),
+    ...limited('module-sync-modules-none.json', COOKIES_TWICE, [
+      'still reflects on /v1'
+    ]),
+    ...limited('module-sync-modules.json', COOKIES_TWICE, [
+      'runs reflect on /sync and reports geo, which runs on /v1 only, as skipped, in SID_MODULES order'
     ]),
     ...limited('forwarded-headers-untrusted.json', NO_LOCATION, [
       "a forged country doesn't override the platform's EU country",

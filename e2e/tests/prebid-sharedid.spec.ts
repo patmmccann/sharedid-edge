@@ -474,10 +474,10 @@ test('Prebid.js\'s own pixel call, with no /v1 fetch, refreshes the Unified ID c
   expect(now['pbjs-unifiedid_cst']?.days).toBeGreaterThan(ONE_YEAR_ISH);
 });
 
-// A finding about Prebid.js (11.54.0, the version e2e/package.json pins), recorded rather than fixed here: whenever the
-// User ID module calls the Unified ID module's getId again, it writes pbjs-unifiedid from page script again, and its
-// ajax callback lands after the pixel call's Set-Cookie, so until the next page view the cookie is script-set (30 days,
-// 7 at most in Safari). It calls getId when there's no stored ID, when pbjs-unifiedid_cst is missing or differs from
+// A finding about Prebid.js (11.60.0, the version e2e/package.json pins, with the page's Unified ID storage config,
+// which doesn't set storage.serverSet), recorded rather than fixed here: whenever the User ID module calls the Unified
+// ID module's getId again, it writes pbjs-unifiedid from page script again, and its ajax callback lands after the pixel
+// call's Set-Cookie, so until the next page view the cookie is script-set (30 days, 7 at most in Safari). It calls getId when there's no stored ID, when pbjs-unifiedid_cst is missing or differs from
 // this page view's consent, and when refreshInSeconds has passed (or pbjs-unifiedid_last is missing): see
 // modules/userId/index.ts populateSubmoduleId and storage.ts needsRefresh, setValueInCookie. The test fails if that
 // changes, so docs and the reflect README can be updated.
@@ -488,7 +488,7 @@ for (const [trigger, prepare, path] of [
   ['pbjs-unifiedid itself was deleted (the keeper restores it on the pixel call first)', (context: BrowserContext) => context.clearCookies({ name: 'pbjs-unifiedid' }), '/']
 ] as const) {
   test(`finding: when ${trigger}, Prebid.js writes pbjs-unifiedid from page script again, after the server's Set-Cookie`, async ({ page, context }) => {
-    test.info().annotations.push({ type: 'finding', description: 'Prebid.js User ID module behaviour (11.54.0); see docs/verification.md' });
+    test.info().annotations.push({ type: 'finding', description: 'Prebid.js User ID module behaviour (11.60.0); see docs/verification.md' });
     await recordCookieWrites(page, UNIFIED_ID);
     await visitWithUnifiedId(page);
     await visitWithUnifiedId(page); // server-set for a year now
@@ -557,7 +557,7 @@ test('LiveIntent\'s _lc2_fpi, written by LiveConnect before the pixel call, ends
     expect(kept?.value).toBe(first);
     // On the cookie domain, as LiveConnect finds it (the highest domain that takes a cookie): reflect's default.
     expect(kept?.domain).toBe(COOKIE_DOMAIN === undefined ? new URL(String(page.url())).hostname : `.${COOKIE_DOMAIN}`);
-    // LiveConnect writes it from page script on every page view (Prebid.js 11.54.0's bundle), and before the pixel
+    // LiveConnect writes it from page script on every page view (Prebid.js 11.60.0's bundle), and before the pixel
     // call: the call carries it, and its Set-Cookie, a year and more from the server, lands last.
     const writes = (await cookieWrites(page)).filter(write => write.name === '_lc2_fpi' && !write.deletion);
     for (const write of writes) expect(write.at, `view ${String(view)}`).toBeLessThan(syncEnd);
@@ -568,7 +568,7 @@ test('LiveIntent\'s _lc2_fpi, written by LiveConnect before the pixel call, ends
 });
 
 test('finding: where GDPR applies, LiveConnect stores and calls nothing, and its User ID callback never completes', async ({ page, context }) => {
-  test.info().annotations.push({ type: 'finding', description: 'LiveConnect privacy mode (Prebid.js 11.54.0); the page loads LiveIntent only outside GDPR for this reason' });
+  test.info().annotations.push({ type: 'finding', description: 'LiveConnect privacy mode (Prebid.js 11.60.0); the page loads LiveIntent only outside GDPR for this reason' });
   const blocked = await blockLiveIntent(page);
   const stubs: string[] = [];
   page.on('request', request => { if (/\/li-(?:idx|collect)\//.test(new URL(request.url()).pathname)) stubs.push(request.url()); });
@@ -722,19 +722,28 @@ function id5Cache(value: string): Id5Cache {
 }
 
 /**
- * Page views with the panel's /_sid/v1 call until the worker has ID5's answer in its cache cookie, which it sets only
- * when ID5 answered. The stub always answers at once; ID5 itself may take longer than the module's time limit on a page
- * view (the module answers without it and asks again next time), so live it gets up to four page views. Fails when the
- * module reports an error or a timeout, or ID5's answer never comes (no routable client IP, the request refused).
+ * One page view, including the panel's bounded retries when ID5 does not answer on its first attempt. Wait for the
+ * panel's final answer so a live test cannot pass only because a later page view happened to get an ID.
  */
 async function visitUntilId5Answers(page: Page, context: BrowserContext): Promise<{ readonly payload: Id5Payload; readonly cache: Id5Cache; readonly value: string }> {
-  for (let attempt = 1; ; attempt++) {
-    const { payload } = await visitWithWorker(page, '/?checks=1');
+  const responses: Response[] = [];
+  const record = (response: Response): void => {
+    if (new URL(response.url()).pathname === `${SID}/v1`) responses.push(response);
+  };
+  page.on('response', record);
+  try {
+    await visit(page, '/?checks=1');
+    await expect(page.locator('[data-check="id5"]')).toHaveAttribute('data-status', /^(pass|fail|info)$/, { timeout: 15_000 });
+    const response = responses.at(-1);
+    if (response === undefined) throw new Error('the panel did not ask the worker for an ID5 ID');
+    const payload = await response.json() as Id5Payload;
     expect(['ok', 'empty']).toContain(payload.ext?.modules?.id5?.status);
     expect(payload.ext?.modules?.id5?.forwards).toBe(true);
     const value = (await cookie(context, ID5_COOKIE))?.value;
-    if (value !== undefined) return { payload, cache: id5Cache(value), value };
-    if (!REAL_ID5 || attempt === 4) throw new Error(`no answer from ID5 cached in ${ID5_COOKIE} after ${String(attempt)} page views`);
+    if (value === undefined) throw new Error(`no answer from ID5 cached in ${ID5_COOKIE} on this page view`);
+    return { payload, cache: id5Cache(value), value };
+  } finally {
+    page.off('response', record);
   }
 }
 
@@ -785,6 +794,54 @@ test('the ID5 cache cookie is sent back and reused: the next page view gets the 
   expect((await cookie(context, ID5_COOKIE))?.value).toBe(first);
 });
 
+test('the panel retries an empty ID5 answer on the same page, with the sync consent', async ({ page, sid }) => {
+  test.skip(LIVE, 'the delayed answer is simulated against the local ID5 stub');
+  let attempts = 0;
+  await page.route('**/_sid/v1*', async route => {
+    const response = await route.fetch();
+    const payload = await response.json() as Id5Payload;
+    attempts++;
+    if (attempts === 1) {
+      await route.fulfill({ response, json: {
+        ...payload,
+        eids: (payload.eids ?? []).filter(eid => eid.source !== 'id5-sync.com'),
+        ext: { ...payload.ext, modules: { ...payload.ext?.modules, id5: { status: 'empty', forwards: true } } }
+      } });
+    } else {
+      await route.fulfill({ response });
+    }
+  });
+  await visit(page, '/?checks=1');
+  await expect(page.locator('[data-check="id5"]')).toHaveAttribute('data-status', 'pass');
+  expect(attempts).toBe(2);
+  const requests = await sid.requests();
+  const sync = requests.find(request => new URL(request.path, 'http://x').pathname === `${SID}/sync`);
+  const expected = syncParams(sync).filter(([name]) => name !== 'id');
+  const checks = requests.filter(request => new URL(request.path, 'http://x').pathname === `${SID}/v1`);
+  expect(checks).toHaveLength(2);
+  for (const check of checks) expect(syncParams(check)).toEqual(expected);
+});
+
+test('the panel stops retrying when ID5 keeps returning no ID', async ({ page }) => {
+  test.skip(LIVE, 'the empty answers are simulated against the local ID5 stub');
+  let attempts = 0;
+  await page.route('**/_sid/v1*', async route => {
+    const response = await route.fetch();
+    const payload = await response.json() as Id5Payload;
+    attempts++;
+    await route.fulfill({ response, json: {
+      ...payload,
+      eids: (payload.eids ?? []).filter(eid => eid.source !== 'id5-sync.com'),
+      ext: { ...payload.ext, modules: { ...payload.ext?.modules, id5: { status: 'empty', forwards: true } } }
+    } });
+  });
+  await visit(page, '/?checks=1');
+  const row = page.locator('[data-check="id5"]');
+  await expect(row).toHaveAttribute('data-status', 'fail');
+  await expect(row).toContainText('ID5 may have timed out');
+  expect(attempts).toBe(3);
+});
+
 test('without purpose 1 consent, there\'s no ID5 ID and the cache is deleted', async ({ page, context }) => {
   test.skip(!ID5, NO_ID5);
   await visitUntilId5Answers(page, context);
@@ -807,16 +864,19 @@ test('with a GPP opt-out, there\'s no ID5 ID, and the panel says consent ruled i
   await expect(page.locator('[data-check="id5"]')).toHaveAttribute('data-status', 'info');
 });
 
-test('with Global Privacy Control, there\'s no ID5 ID, and an existing cache is deleted', async ({ page, context }) => {
+test('with Global Privacy Control, there\'s no ID5 ID, and an existing cache is deleted', async ({ page, context, sid }) => {
   test.skip(!ID5, NO_ID5);
   await visitUntilId5Answers(page, context);
   await page.setExtraHTTPHeaders({ 'Sec-GPC': '1' });
+  sid.reset();
   const { payload } = await visitWithWorker(page, '/?checks=1');
   expect(id5Eid(payload)).toBeUndefined();
   // GPC: the module may send nothing, so nothing went to ID5.
   expect(payload.ext?.modules?.id5?.forwards).toBe(false);
   expect(await cookie(context, ID5_COOKIE)).toBeUndefined();
   await expect(page.locator('[data-check="id5"]')).toHaveAttribute('data-status', 'info');
+  await page.waitForTimeout(600);
+  expect((await sid.requests()).filter(request => new URL(request.path, 'http://x').pathname === `${SID}/v1`)).toHaveLength(1);
 });
 
 // The intentiq vendor module. Locally, server.ts runs it against a stub of IntentIQ in its own process; live, only the
@@ -1237,6 +1297,34 @@ test('the demo\'s AWS tile turns red when its EU visitor fails', async ({ page }
   await page.goto('/demo/');
   await expect(page.locator(AWS_TILE)).toHaveAttribute('data-status', 'fail');
   // The Lambda@Edge jobs aren't this tile's: with only them failing, it would pass.
+});
+
+test('a demo tile isn\'t red for a cancelled job: it shows the latest run that ran its tests', async ({ page }) => {
+  test.skip(LIVE, 'the demo\'s tiles are checked once, locally');
+  const safari = (conclusion: string): { name: string, conclusion: string } => ({ name: 'Prebid.js end to end (real Safari, macOS)', conclusion });
+  let latest = 'cancelled';
+  let previous = 'success';
+  await page.route('https://api.github.com/**', route => {
+    const url = route.request().url();
+    const run = (id: number): object => ({ id, updated_at: new Date().toISOString(), html_url: 'https://github.com/', event: 'push', head_sha: '0123456789abcdef' });
+    const body = url.includes('/workflows/')
+      ? { workflow_runs: [run(1), run(2)] }
+      : { jobs: [safari(url.includes('/runs/1/') ? latest : previous)] };
+    return route.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto('/demo/');
+  const tile = page.locator('.tile[data-workflow="ci.yml"]');
+  // The latest run's Safari job never got a runner and was cancelled: the run before it passed.
+  await expect(tile).toHaveAttribute('data-status', 'pass');
+  await expect(tile).toContainText('newer runs skipped or cancelled them');
+  // Cancelled in every run it looks at: grey, not red.
+  previous = 'cancelled';
+  await tile.getByRole('link', { name: 'Check again' }).click();
+  await expect(tile).toHaveAttribute('data-status', 'info');
+  // A real failure in the latest run still turns it red.
+  latest = 'failure';
+  await tile.getByRole('link', { name: 'Check again' }).click();
+  await expect(tile).toHaveAttribute('data-status', 'fail');
 });
 
 test('a demo tile says when it last checked, and "Check again" skips the cache', async ({ page }) => {
