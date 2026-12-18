@@ -1313,7 +1313,7 @@ test('a demo tile isn\'t red for a cancelled job: it shows the latest run that r
     return route.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
   });
   await page.goto('/demo/');
-  const tile = page.locator('.tile[data-workflow="ci.yml"]');
+  const tile = page.locator('.tile[data-workflow="ci.yml"]', { hasText: 'Real Safari (macOS)' });
   // The latest run's Safari job never got a runner and was cancelled: the run before it passed.
   await expect(tile).toHaveAttribute('data-status', 'pass');
   await expect(tile).toContainText('newer runs skipped or cancelled them');
