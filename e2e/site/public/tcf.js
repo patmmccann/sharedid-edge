@@ -5,17 +5,17 @@
 // pixelConsent: true sends it to pixelUrl (gdpr, gdpr_consent). When GDPR applies, the TC string is also written to
 // euconsent-v2 here, as CMPs do; SharedID Edge reads it when a request has no gdpr_consent. ?tcfCookie=none leaves the
 // cookie out, as CMPs that keep the string only in local storage do. ?consent=none returns no consent data, as on a
-// page without a TCF CMP. TC strings: GVL v187, TCF policy version 5, created 2026-11-30.
+// page without a TCF CMP. TC strings: GVL v190, TCF policy version 5, created 2026-12-18.
 //
 // Scenarios:
 //   given: GDPR applies; consent to everything the tests need, with precise geolocation (Special Feature 1), which the id5 module needs to send the client IP.
-//     CQuf10AQuf10AACABBENC7FoAP_AAAAAACiQIEQCwAKgAZAA4ACAAGgARQBBgCUAXmAxkCBAAAAAAAAA.IAAA.f_gAAAAAAAAA
+//     CQvbKsAQvbKsAACABBENC-FoAP_AAAAAACiQIEQDAAKgAZAA4ACAAGgARQAvgCDAEoAvMBjIECAAAAAA.IAAA.f_gAAAAAAAAA
 //     purpose consents 1, 2, 3, 4, 5, 6, 7, 8, 9, 10; publisher consents 1, 2, 3, 4, 5, 6, 7, 8, 9, 10; special features 1; vendor consents below
 //   denied: GDPR applies; no purpose 1 consent, for vendors or the publisher.
-//     CQuf10AQuf10AACABBENC7FgAH_AAAAAACiQIEQCwAKgAZAA4ACAAGgARQBBgCUAXmAxkCBAAAAAAAAA.IAAA.b_gAAAAAAAAA
+//     CQvbKsAQvbKsAACABBENC-FgAH_AAAAAACiQIEQDAAKgAZAA4ACAAGgARQAvgCDAEoAvMBjIECAAAAAA.IAAA.b_gAAAAAAAAA
 //     purpose consents 2, 3, 4, 5, 6, 7, 8, 9, 10; publisher consents 2, 3, 4, 5, 6, 7, 8, 9, 10; special features none; vendor consents below
 //   purpose1Only: GDPR applies; vendors have consent for purposes 1-10, but the publisher only for purpose 1, none of 2-10.
-//     CQuf10AQuf10AACABBENC7FgAP_AAAAAACiQIEQCwAKgAZAA4ACAAGgARQBBgCUAXmAxkCBAAAAAAAAA.IAAA.cAAAAAAAAAAA
+//     CQvbKsAQvbKsAACABBENC-FgAP_AAAAAACiQIEQDAAKgAZAA4ACAAGgARQAvgCDAEoAvMBjIECAAAAAA.IAAA.cAAAAAAAAAAA
 //     purpose consents 1, 2, 3, 4, 5, 6, 7, 8, 9, 10; publisher consents 1; special features none; vendor consents below
 //   notApplicable: GDPR doesn't apply; no TC string.
 //
@@ -26,13 +26,14 @@
 //     32  Xandr, Inc.: module msftBidAdapter (msft), msftBidAdapter (oftmedia), msftBidAdapter (msftstaila)
 //     52  Magnite, Inc. : module magniteBidAdapter (magnite)
 //     69  OpenX: module openxBidAdapter (openx)
+//     95  Epsilon (Lotame): module lotamePanoramaIdSystem (lotamePanoramaId)
 //    131  ID5 Technology SAS: extra: ID5 (SharedID Edge's id5 module, server-side; not in the Prebid.js bundle)
 //    148  LiveIntent Inc.: module liveIntentIdSystem (liveIntentId)
 //    755  Google Advertising Products: extra: Google (GPT and Google's demand)
 //    793  Amazon Ads: extra: Amazon Ads
 //   1032  Project Agora Ltd: module msftBidAdapter (projectagora)
 window.SID_E2E_TCF = (function () {
-  var scenarios = {"given":{"tcString":"CQuf10AQuf10AACABBENC7FoAP_AAAAAACiQIEQCwAKgAZAA4ACAAGgARQBBgCUAXmAxkCBAAAAAAAAA.IAAA.f_gAAAAAAAAA","purposes":[1,2,3,4,5,6,7,8,9,10],"publisherPurposes":[1,2,3,4,5,6,7,8,9,10],"vendors":[21,25,28,32,52,69,131,148,755,793,1032],"specialFeatures":[1]},"denied":{"tcString":"CQuf10AQuf10AACABBENC7FgAH_AAAAAACiQIEQCwAKgAZAA4ACAAGgARQBBgCUAXmAxkCBAAAAAAAAA.IAAA.b_gAAAAAAAAA","purposes":[2,3,4,5,6,7,8,9,10],"publisherPurposes":[2,3,4,5,6,7,8,9,10],"vendors":[21,25,28,32,52,69,131,148,755,793,1032],"specialFeatures":[]},"purpose1Only":{"tcString":"CQuf10AQuf10AACABBENC7FgAP_AAAAAACiQIEQCwAKgAZAA4ACAAGgARQBBgCUAXmAxkCBAAAAAAAAA.IAAA.cAAAAAAAAAAA","purposes":[1,2,3,4,5,6,7,8,9,10],"publisherPurposes":[1],"vendors":[21,25,28,32,52,69,131,148,755,793,1032],"specialFeatures":[]},"notApplicable":null};
+  var scenarios = {"given":{"tcString":"CQvbKsAQvbKsAACABBENC-FoAP_AAAAAACiQIEQDAAKgAZAA4ACAAGgARQAvgCDAEoAvMBjIECAAAAAA.IAAA.f_gAAAAAAAAA","purposes":[1,2,3,4,5,6,7,8,9,10],"publisherPurposes":[1,2,3,4,5,6,7,8,9,10],"vendors":[21,25,28,32,52,69,95,131,148,755,793,1032],"specialFeatures":[1]},"denied":{"tcString":"CQvbKsAQvbKsAACABBENC-FgAH_AAAAAACiQIEQDAAKgAZAA4ACAAGgARQAvgCDAEoAvMBjIECAAAAAA.IAAA.b_gAAAAAAAAA","purposes":[2,3,4,5,6,7,8,9,10],"publisherPurposes":[2,3,4,5,6,7,8,9,10],"vendors":[21,25,28,32,52,69,95,131,148,755,793,1032],"specialFeatures":[]},"purpose1Only":{"tcString":"CQvbKsAQvbKsAACABBENC-FgAP_AAAAAACiQIEQDAAKgAZAA4ACAAGgARQAvgCDAEoAvMBjIECAAAAAA.IAAA.cAAAAAAAAAAA","purposes":[1,2,3,4,5,6,7,8,9,10],"publisherPurposes":[1],"vendors":[21,25,28,32,52,69,95,131,148,755,793,1032],"specialFeatures":[]},"notApplicable":null};
   var query = new URLSearchParams(location.search);
   var name = query.get('consent') || 'given';
   if (name === 'none') return undefined;

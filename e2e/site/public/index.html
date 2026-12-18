@@ -62,6 +62,19 @@
             liCollectConfig: { collectorUrl: location.pathname.replace(/[^/]*$/, '') + 'li-collect' }
           },
           storage: { type: 'cookie', name: '_li_pbid', expires: 1 }
+        }]).concat(new URLSearchParams(location.search).get('lotame') !== 'on' ? [] : [{
+          // Prebid.js's Lotame Panorama ID module, as a publisher configures it. Its ID hosts (id.crwdcntrl.net, and
+          // c.ltmsphrcl.net in Safari) are fixed in the module, so it loads only with ?lotame=on, and the tests that turn
+          // it on answer those hosts from a stub in the browser (page.route): nothing goes to Lotame. It writes the
+          // profile ID _cc_id (9 months), panoramaId and panoramaId_expiry from page script on the root domain;
+          // SharedID Edge's reflect module sets _cc_id again from the server. storage.serverSet (Prebid.js 11.56.0 and
+          // later) makes it skip rewriting _cc_id and panoramaId when they already hold the value;
+          // ?lotameServerSet=off leaves it out.
+          name: 'lotamePanoramaId',
+          storage: Object.assign(
+            { type: 'cookie&html5', name: 'panoramaId' },
+            new URLSearchParams(location.search).get('lotameServerSet') === 'off' ? {} : { serverSet: true }
+          )
         }])
       }
     });

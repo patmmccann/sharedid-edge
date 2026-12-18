@@ -599,6 +599,105 @@ test('a deleted _lc2_fpi comes back from the keeper: LiveConnect mints a new one
   expect((await liveIntentCookie(context))?.value).toBe(original);
 });
 
+// Prebid.js's Lotame Panorama ID module (lotamePanoramaIdSystem), loaded with ?lotame=on, with storage.serverSet
+// (Prebid.js 11.56.0 and later) unless ?lotameServerSet=off. Its ID hosts are fixed in the module (id.crwdcntrl.net,
+// and c.ltmsphrcl.net in Safari, so in WebKit here), so these tests answer them from a stub in the browser
+// (page.route): nothing goes to Lotame. The module writes the profile ID _cc_id (9 months) from page script on the root
+// domain (sharedid.test here), and asks again when panoramaId_expiry has passed, sending _cc_id as fp. It would write
+// panoramaId and panoramaId_expiry as cookies too, but Lotame discloses them as local storage only, so the bundle's
+// storageControl blocks those cookie writes and they're kept in local storage. reflect sets _cc_id again from the server for 270 days, with restore. Local only:
+// the live deployments don't reflect _cc_id.
+const LOTAME = /^(?:_cc_id|panoramaId(?:_expiry)?)$/;
+const LOTAME_PROFILE = 'e2e-lotame-profile-0001';
+const LOTAME_PANORAMA_ID = 'e2e-lotame-panorama-id';
+const LOTAME_ON = '/?lotame=on';
+
+/** Answers Lotame's ID hosts with a fixed profile and Panorama ID, valid for a week; returns the `fp` each request sent. */
+async function stubLotame(page: Page): Promise<(string | null)[]> {
+  const sent: (string | null)[] = [];
+  await page.route(/^https:\/\/(?:id\.crwdcntrl\.net|c\.ltmsphrcl\.net)\//, async route => {
+    sent.push(new URL(route.request().url()).searchParams.get('fp'));
+    const origin = (await route.request().allHeaders())['origin'] ?? '';
+    await route.fulfill({
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' },
+      body: JSON.stringify({ profile_id: LOTAME_PROFILE, core_id: LOTAME_PANORAMA_ID, expiry_ts: Date.now() + 7 * DAY * 1000 })
+    });
+  });
+  return sent;
+}
+
+async function lotameCookie(context: BrowserContext): Promise<{ value: string; domain: string; days: number } | undefined> {
+  const found = (await context.cookies()).find(c => c.name === '_cc_id');
+  return found === undefined ? undefined : { value: found.value, domain: found.domain, days: (found.expires - Date.now() / 1000) / DAY };
+}
+
+/** The names of this page view's page-script writes to Lotame's cookies (deletions left out). */
+async function lotameWrites(page: Page): Promise<string[]> {
+  return [...new Set((await cookieWrites(page)).filter(write => !write.deletion && LOTAME.test(write.name)).map(write => write.name))].sort();
+}
+
+/** Makes the module ask Lotame again on the next page view: its stored Panorama ID expiry is gone. */
+async function expirePanoramaId(page: Page, context: BrowserContext): Promise<void> {
+  await context.clearCookies({ name: 'panoramaId_expiry' });
+  await page.evaluate(() => { localStorage.removeItem('panoramaId_expiry'); });
+}
+
+for (const serverSet of [true, false]) {
+  test(serverSet
+    ? 'Lotame\'s _cc_id is server-set for 270 days, and with storage.serverSet a refresh with the same profile doesn\'t write it from page script'
+    : 'without storage.serverSet, Lotame\'s refresh writes the unchanged _cc_id from page script again', async ({ page, context }) => {
+    test.skip(LIVE, 'local only: the live deployments don\'t reflect _cc_id');
+    const path = serverSet ? LOTAME_ON : `${LOTAME_ON}&lotameServerSet=off`;
+    const sent = await stubLotame(page);
+    await recordCookieWrites(page, LOTAME);
+    // First visit: the module asks Lotame (no fp yet) and writes _cc_id from page script.
+    await visitWithUnifiedId(page, path);
+    expect(sent).toEqual([null]);
+    expect(await lotameWrites(page)).toEqual(['_cc_id']);
+    expect((await lotameCookie(context))?.domain).toBe(`.${String(COOKIE_DOMAIN)}`);
+    // Next page view: the pixel call carries _cc_id and the worker sets it for 270 days; the Panorama ID is still
+    // fresh, so the module doesn't ask Lotame or write anything.
+    await visitWithUnifiedId(page, path);
+    expect(sent).toHaveLength(1);
+    expect(await lotameWrites(page)).toEqual([]);
+    const kept = await lotameCookie(context);
+    expect(kept?.value).toBe(LOTAME_PROFILE);
+    expect(kept?.days).toBeGreaterThan(268);
+    // panoramaId_expiry passes: the module asks Lotame again with fp=_cc_id and gets the same profile back.
+    await expirePanoramaId(page, context);
+    await visitWithUnifiedId(page, path);
+    expect(sent).toEqual([null, LOTAME_PROFILE]);
+    if (serverSet) {
+      // _cc_id isn't written from page script: it keeps the server's expiry.
+      expect(await lotameWrites(page)).toEqual([]);
+    } else {
+      // Every refresh writes _cc_id from page script (9 months; 7 days at most in Safari) until the next pixel call.
+      expect(await lotameWrites(page)).toEqual(['_cc_id']);
+    }
+    expect((await lotameCookie(context))?.value).toBe(LOTAME_PROFILE);
+    const exact = (await context.cookies()).filter(c => c.name === '_cc_id');
+    expect(exact).toHaveLength(1);
+  });
+}
+
+test('a deleted _cc_id comes back from the keeper on the pixel call, with no page-script write', async ({ page, context }) => {
+  test.skip(LIVE, 'local only: the live deployments don\'t reflect _cc_id');
+  await stubLotame(page);
+  await recordCookieWrites(page, LOTAME);
+  await visitWithUnifiedId(page, LOTAME_ON);
+  await visitWithUnifiedId(page, LOTAME_ON);
+  // Safari's cap on a script-set _cc_id, or a cleaner that leaves the HttpOnly keeper.
+  await context.clearCookies({ name: '_cc_id' });
+  const sync = page.waitForResponse(response => new URL(response.url()).pathname === `${SID}/sync`, { timeout: 15_000 });
+  await visitWithUnifiedId(page, LOTAME_ON);
+  expect((await (await sync).headerValues('set-cookie')).some(line => line.startsWith(`_cc_id=${LOTAME_PROFILE};`))).toBe(true);
+  expect(await lotameWrites(page)).toEqual([]);
+  const restored = await lotameCookie(context);
+  expect(restored?.value).toBe(LOTAME_PROFILE);
+  expect(restored?.days).toBeGreaterThan(268);
+});
+
 // The clickid module: a landing page's click ID, from Prebid.js's pixel call's Referer, kept in a server-set cookie.
 test('a landing page\'s gclid is kept in a server-set _sid_gclid for 90 days, readable by page script', async ({ page, context, sid }) => {
   const gclid = `e2e-${String(Date.now())}_Test.x`;
