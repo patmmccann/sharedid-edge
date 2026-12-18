@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { Socket } from 'node:net';
-import { IncomingMessage, type Server } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { IncomingMessage, request as httpRequest, type Server } from 'node:http';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineModule, resolveConfig } from '@sharedid-edge/core';
 import { createNodeServer, toWebRequest, type NodeServerOptions } from '../src/index.js';
 
@@ -31,6 +31,28 @@ describe('node server', () => {
     expect(toWebRequest(req, 'https://www.example.com').url).toBe('https://www.example.com//attacker.example/_sid/v1?x=1');
     req.url = 'http://attacker.example/_sid/v1?x=1';
     expect(toWebRequest(req, 'https://www.example.com').url).toBe('https://www.example.com/_sid/v1?x=1');
+    req.method = 'OPTIONS';
+    req.url = '*';
+    expect(toWebRequest(req, 'https://www.example.com').url).toBe('https://www.example.com/*');
+  });
+
+  it('answers OPTIONS * with the 404 for paths outside the routes, without logging a failure', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { port } = new URL(await start({ config: resolveConfig({}) }));
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        const req = httpRequest({ host: '127.0.0.1', port, method: 'OPTIONS', path: '*' }, res => {
+          res.resume();
+          res.on('end', () => { resolve(res.statusCode); });
+        });
+        req.on('error', reject);
+        req.end();
+      });
+      expect(status).toBe(404);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it('serves the sync pixel with both cookies as separate Set-Cookie headers', async () => {
