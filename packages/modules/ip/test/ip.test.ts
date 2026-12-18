@@ -1,6 +1,6 @@
 import { createHandler, resolveConfig, type ConsentContext, type PayloadV1, type PlatformInfo, type SharedIdEdgeHandler, type TcfConsents } from '@sharedid-edge/core';
 import { describe, expect, it } from 'vitest';
-import { deviceFields, formatIpv6, ipModule, omissionReason, parseIp } from '../src/index.js';
+import { deviceFields, formatIpv6, ipModule, isRoutableIp, omissionReason, parseIp, routableClientAddress } from '../src/index.js';
 
 describe('parseIp', () => {
   it('parses IPv4', () => {
@@ -125,5 +125,23 @@ describe('the ip module in the handler', () => {
   it('adds nothing to the sync pixel', async () => {
     const response = await handler({ SID_MODULES: 'ip' })(new Request('https://www.example.com/_sid/sync'), { clientIp: '192.0.2.77' });
     expect(response.headers.get('Content-Type')).toBe('image/gif');
+  });
+});
+
+describe('isRoutableIp and routableClientAddress', () => {
+  const routable = (text: string): boolean => isRoutableIp(parseIp(text) ?? expect.unreachable(text));
+  it('accepts public addresses only', () => {
+    for (const ip of ['203.0.114.7', '8.8.8.8', '::ffff:203.0.114.7', '2a00:1450:4001:80b::200e']) expect(routable(ip), ip).toBe(true);
+    for (const ip of ['10.1.2.3', '127.0.0.1', '100.64.0.1', '169.254.1.1', '172.16.0.1', '192.168.1.1', '192.0.2.1', '198.51.100.1', '203.0.113.1', '224.0.0.1', '::1', 'fe80::1', 'fc00::1', '2001:db8::1', '2002::1', '3fff::1']) {
+      expect(routable(ip), ip).toBe(false);
+    }
+  });
+  it('gives the client address in deviceFields\' shape when it is routable and consent allows it', () => {
+    const consent: ConsentContext = { gdprApplies: false, tcString: undefined, tcf: undefined, usPrivacy: undefined, gppString: undefined, gppSid: undefined, gpc: false, coppa: false };
+    expect(routableClientAddress({ clientIp: '203.0.114.7' }, consent)).toEqual({ ip: '203.0.114.7' });
+    expect(routableClientAddress({ clientIp: '2a00:1450:4001:80b::200e' }, consent)).toEqual({ ipv6: '2a00:1450:4001:80b::200e' });
+    expect(routableClientAddress({ clientIp: '10.1.2.3' }, consent)).toBeUndefined();
+    expect(routableClientAddress({}, consent)).toBeUndefined();
+    expect(routableClientAddress({ clientIp: '203.0.114.7' }, { ...consent, gpc: true })).toBeUndefined();
   });
 });

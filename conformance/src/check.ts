@@ -103,7 +103,7 @@ export async function runCase(
     }
     for (const [path, pattern] of json === undefined ? [] : Object.entries(expect.jsonPatterns ?? {})) {
       const value = valueAt(json, path.split('.'));
-      if (typeof value !== 'string' || !new RegExp(pattern).test(value)) failures.push(`json ${path}: ${JSON.stringify(value)} doesn't match /${pattern}/`);
+      if (typeof value !== 'string' || !new RegExp(`^(?:${pattern})(?![\\s\\S])`).test(value)) failures.push(`json ${path}: ${JSON.stringify(value)} doesn't match /${pattern}/`);
     }
   }
 

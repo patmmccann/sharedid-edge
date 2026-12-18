@@ -33,7 +33,9 @@
 
   // Before Prebid.js runs: whether this browser already had an id from an earlier visit.
   var before = readCookie('_pubcid');
-  // And Lotame's _cc_id: there before Prebid.js runs, the pixel call carries it and the worker sets it again.
+  // And the cookies reflect keeps: there before Prebid.js runs, this page view's pixel call carries them, so the worker
+  // has a backup of them; only then do the panel's "Delete … and reload" checks have something to restore.
+  var unifiedIdBefore = readCookie('pbjs-unifiedid');
   var lotameBefore = readCookie('_cc_id');
 
   function el(tag, attrs, children) {
@@ -110,6 +112,7 @@
     ['recovery', 'The HttpOnly recovery copy'],
     ['modules', 'Edge modules: visitor IP and location'],
     ['id5', 'ID5 ID (server-to-server)'],
+    ['intentiq', 'IntentIQ ID (server-to-server)'],
     ['reflect', 'Unified ID (pbjs-unifiedid), kept by the reflect module'],
     ['liveintent', 'LiveIntent (_lc2_fpi), kept by the reflect module'],
     ['lotame', 'Lotame Panorama ID (_cc_id), kept by the reflect module'],
@@ -287,6 +290,7 @@
       }
       modules(answer.body);
       var id5Result = checkId5(answer, 1);
+      intentiq(answer.body, answer.denied);
       deviceCheck(answer.body);
       botCheck(answer.body);
       encryptedIpCheck(answer.body);
@@ -296,6 +300,7 @@
       report('worker', 'fail', 'The worker didn\u2019t answer', ['GET ' + SID + '/v1 failed: ' + String(error)]);
       report('modules', 'info', 'Edge modules: no answer', []);
       report('id5', 'info', 'ID5 ID (server-to-server): no answer', []);
+      report('intentiq', 'info', 'IntentIQ ID (server-to-server): no answer', []);
       report('device', 'info', 'Device data: no answer', []);
       report('bot', 'info', 'Bot verdict: no answer', []);
       report('eip', 'info', 'Encrypted IP address: no answer', []);
@@ -370,6 +375,37 @@
         ' EID. Module status: ', code(report_.status), '. ID5 may have timed out, declined to issue an ID, or returned an unusable answer; ',
         'the worker may also lack a usable client address. See the ',
         el('a', { href: 'https://sharedid.dev/vendor-modules/id5#troubleshooting', text: 'ID5 troubleshooting guide' }), '.'
+      ]);
+    }
+  }
+
+  /**
+   * The intentiq module's row (packages/vendor-modules/intentiq): grey when the deployment doesn't run it, this page
+   * view's consent rules it out, or IntentIQ had no ID for this visitor (its answer can legitimately be empty); green with
+   * the intentiq.com EID the worker fetched server-to-server; red only when the module failed (an error or a timeout).
+   */
+  function intentiq(body, denied) {
+    var report_ = ((body.ext && body.ext.modules) || {}).intentiq;
+    var eid = (body.eids || []).filter(function (e) { return e.source === 'intentiq.com'; })[0];
+    if (!report_) {
+      report('intentiq', 'info', 'IntentIQ ID (server-to-server): not on this deployment', ['This deployment doesn’t run the ', code('intentiq'), ' module.']);
+    } else if (eid) {
+      report('intentiq', 'pass', 'The edge fetched an IntentIQ ID', [
+        'The worker asked IntentIQ for this visitor’s IDs, server to server, with the SharedID as a first-party ID, and returned them in ',
+        code(SID + '/v1'), '’s ', code('eids'), ' (cached in the HttpOnly ', code('sid_intentiq'), ' cookie):', json(eid)
+      ]);
+    } else if (denied || report_.status === 'skipped' || report_.forwards === false) {
+      report('intentiq', 'info', 'IntentIQ ID (server-to-server): not asked', [
+        'This page view’s consent rules it out (', code(denied || report_.reason || 'forwards: false'), '), so nothing is sent to IntentIQ.'
+      ]);
+    } else if (report_.status === 'error' || report_.status === 'timeout') {
+      report('intentiq', 'fail', 'The intentiq module failed', [
+        'The ', code('intentiq'), ' module runs here and consent allows it, but it reported ', code(report_.status), '.'
+      ]);
+    } else {
+      report('intentiq', 'info', 'IntentIQ ID (server-to-server): none for this visitor', [
+        'The ', code('intentiq'), ' module runs here and consent allows it, but ', code(SID + '/v1'), ' has no ', code('intentiq.com'),
+        ' EID: IntentIQ had no ID for this visitor, opted them out, or hasn’t answered yet (the next page view asks again).'
       ]);
     }
   }
@@ -552,6 +588,16 @@
     return location.pathname + (query === '' ? '' : '?' + query);
   }
 
+  /**
+   * A plain reload (with some query parameters changed), for a cookie no request has carried to the worker yet: its
+   * pixel call carries the cookie, so the worker keeps a backup, and the row then offers its delete check.
+   */
+  function reloadButton(id, changes) {
+    var node = button('Reload: the pixel call carries it to the worker', function () { location.assign(withParams(changes)); });
+    node.id = id;
+    return node;
+  }
+
   // reflect: Prebid.js's Unified ID module (unifiedId) stores its ID, from tdid.json beside the page (a fixed test TDID),
   // in pbjs-unifiedid, from page script (30 days; 7 at most in Safari); the worker sets it, and its consent hash
   // pbjs-unifiedid_cst, again on Prebid.js's pixel call, for a year, with an HttpOnly backup (_sid_keep). "Delete
@@ -594,23 +640,27 @@
           (location.protocol === 'https:' ? '' : ', which needs https') + '); the worker sets it with ', code('Max-Age=31536000'), '. ']
         : ['Your browser will keep it for ' + left + ' days. '];
       var now = ['Its TDID: ', code(String(tdid)), '. '];
+      // The delete check only once a pixel call has carried this ID (or after a restore): else the worker has no backup.
+      var control = was !== null || (unifiedIdBefore !== undefined && tdidOf(unifiedIdBefore) === tdid)
+        ? restore : reloadButton('sid-unifiedid-reload', { unifiedIdWas: null });
       if (off) {
         report('reflect', 'info', 'Unified ID: not on this page view', about.concat(['This page view leaves the module out (', code('?unifiedId=off'), ').']));
       } else if (value === undefined) {
         report('reflect', was === null ? 'info' : 'fail', was === null ? 'No Unified ID on this page view' : 'pbjs-unifiedid didn\u2019t come back',
-          about.concat(['Prebid.js stored none: consent may rule it out, or its fetch failed. ', el('br'), restore]));
+          about.concat(['Prebid.js stored none: consent may rule it out, or its fetch failed. ', el('br'), control]));
       } else if (was !== null) {
         var same = tdid === was;
         report('reflect', same ? 'pass' : 'fail', same ? 'pbjs-unifiedid came back, with the same TDID' : 'pbjs-unifiedid came back with another TDID', about.concat([
           'You deleted it, with ', code(was), ', and reloaded. The pixel call restored it from the backup; Prebid.js, which found none when it started, fetched it and wrote it again from page script, so for now it\u2019s script-set: the next page view\u2019s pixel call sets it from the server again. '
         ], now, kept, [el('br'), restore]));
       } else if (left !== undefined && left > 300) {
-        report('reflect', 'pass', 'The server keeps pbjs-unifiedid for ' + left + ' days', about.concat(now, kept, [el('br'), restore]));
+        report('reflect', 'pass', 'The server keeps pbjs-unifiedid for ' + left + ' days', about.concat(now, kept, [el('br'), control]));
       } else if (left !== undefined) {
         report('reflect', 'info', 'Prebid.js wrote pbjs-unifiedid from page script on this page view', about.concat(now, kept,
-          ['On a first visit, or when its consent changed, Prebid.js writes it after the pixel call; the next page view\u2019s pixel call sets it from the server for a year. ', el('br'), restore]));
+          ['On a first visit, or when its consent changed, Prebid.js writes it after the pixel call; the next page view\u2019s pixel call sets it from the server for a year. ', el('br'), control]));
       } else {
-        report('reflect', 'info', 'pbjs-unifiedid is here: delete it to see it come back', about.concat(now, kept, [el('br'), restore]));
+        report('reflect', 'info', control === restore ? 'pbjs-unifiedid is here: delete it to see it come back' : 'pbjs-unifiedid is here: reload, then delete it to see it come back',
+          about.concat(now, kept, [el('br'), control]));
       }
     });
   }
@@ -717,6 +767,9 @@
           (location.protocol === 'https:' ? '' : ', which needs https') + '); the worker sets it with ', code('Max-Age=23328000'), '. ']
         : ['Your browser will keep it for ' + left + ' days. '];
       var now = ['Now: ', code(LOTAME_ID + '=' + String(value)), '. '];
+      // The delete check only once a pixel call has carried this ID (or after a restore): else the worker has no backup.
+      var control = was !== null || (lotameBefore !== undefined && lotameBefore === value)
+        ? restore : reloadButton('sid-lotame-reload', { lotameWas: null });
       if (value === undefined) {
         var consent = params.get('consent');
         // The module keeps Lotame's answer, a refusal too, until panoramaId_expiry: the reload clears it to ask again.
@@ -727,7 +780,7 @@
         outside.id = 'sid-lotame-outside';
         var gdpr = consent === 'notApplicable' || consent === 'none' ? [] : ['Where GDPR applies, Lotame may refuse this page\u2019s test consent string. ', el('br'), outside];
         report('lotame', was === null ? 'info' : 'fail', was === null ? 'No Lotame profile ID on this page view' : '_cc_id didn\u2019t come back',
-          about.concat(was === null ? ['Lotame gave no profile ID, or hasn\u2019t answered yet. '] : [], gdpr, [el('br'), restore]));
+          about.concat(was === null ? ['Lotame gave no profile ID, or hasn\u2019t answered yet. '] : [], gdpr, [el('br'), control]));
       } else if (was !== null) {
         var same = value === expected;
         report('lotame', same ? 'pass' : 'fail', same ? 'The worker brought _cc_id back, with the same ID' : '_cc_id came back with another ID', about.concat([
@@ -735,7 +788,7 @@
         ], now, kept, [el('br'), restore]));
       } else if (lotameBefore !== value) {
         report('lotame', 'info', 'Lotame wrote _cc_id from page script on this page view', about.concat(now, kept,
-          ['The next page view\u2019s pixel call carries it, and the worker sets it from the server for 270 days. ', el('br'), restore]));
+          ['The next page view\u2019s pixel call carries it, and the worker sets it from the server for 270 days. ', el('br'), control]));
       } else if (left !== undefined && left > 260) {
         report('lotame', 'pass', 'The server keeps _cc_id for ' + left + ' days', about.concat(['This page view\u2019s pixel call carried it. '], now, kept, [el('br'), restore]));
       } else if (left !== undefined && left <= 8) {
@@ -805,7 +858,7 @@
         var why = optedOut ? 'You opted out (_pubcid_optout), so Prebid.js stores no ID.'
           : consent === 'denied' ? 'This page view denies consent (?consent=denied), so Prebid.js stores no ID.' : '';
         report('sync', why ? 'info' : 'fail', 'Prebid.js didn\u2019t call ' + SID + '/sync', [why || 'No pixelUrl request within 15 seconds.']);
-        ['cookie', 'same-id', 'eids', 'lifetime', 'worker', 'recovery', 'modules', 'id5', 'reflect', 'liveintent', 'lotame', 'clickid', 'device', 'bot', 'eip'].forEach(function (name) {
+        ['cookie', 'same-id', 'eids', 'lifetime', 'worker', 'recovery', 'modules', 'id5', 'intentiq', 'reflect', 'liveintent', 'lotame', 'clickid', 'device', 'bot', 'eip'].forEach(function (name) {
           report(name, 'info', rows[name].querySelector('.sid-title').textContent.replace(/[:\u2026]+$/, '') + ': not checked', []);
         });
         return undefined;
@@ -854,6 +907,7 @@
         report('recovery', 'info', 'The HttpOnly recovery copy: ask the worker first', []);
         report('modules', 'info', 'Edge modules: ask the worker first', []);
         report('id5', 'info', 'ID5 ID (server-to-server): ask the worker first', []);
+        report('intentiq', 'info', 'IntentIQ ID (server-to-server): ask the worker first', []);
         report('device', 'info', 'Device data: ask the worker first', []);
         report('bot', 'info', 'Bot verdict: ask the worker first', []);
         report('eip', 'info', 'Encrypted IP address: ask the worker first', []);

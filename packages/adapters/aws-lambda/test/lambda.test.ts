@@ -79,6 +79,18 @@ describe('createLambdaHandler', () => {
     expect(plain.cookies[0]).not.toContain('Secure');
   });
 
+  it('keeps the host when the path starts with //', async () => {
+    const seen: string[] = [];
+    const probe = defineModule({ name: 'probe', run: ({ url }) => { seen.push(url.href); return undefined; } });
+    const config = resolveConfig({ SID_MODULES: 'probe' });
+    for (const publicOrigin of [undefined, 'https://www.example.com']) {
+      const handler = createLambdaHandler({ config, modules: [probe], ...(publicOrigin === undefined ? {} : { publicOrigin }) });
+      const result = await handler(cloudFrontEvent({ path: '//evil.example/_sid/v1', query: 'a=1' }));
+      expect(result.statusCode).toBe(404);
+    }
+    expect(seen).toEqual([]);
+  });
+
   it('answers HEAD without a body, and other methods with 405', async () => {
     const handler = createLambdaHandler({ config: resolveConfig({}) });
     const head = await handler(cloudFrontEvent({ method: 'HEAD' }));

@@ -316,6 +316,128 @@ jobs:
           path: e2e/test-results
           retention-days: 7
 
+  # The live demo's intentiq deployment, modelled on id5's: a SharedID Edge Worker built with the intentiq vendor module
+  # on e2e.sharedid.dev/intentiq/_sid/*, with the e2e settings plus ip, geo and intentiq (against IntentIQ's real API;
+  # packages/adapters/cloudflare/live/configs.mjs, intentiq), and the test page at e2e.sharedid.dev/intentiq/. It needs
+  # IntentIQ's test partner token, the INTENTIQ_PARTNER_TOKEN repository secret (and optionally the INTENTIQ_REGION
+  # variable: us, eu or apac; us by default); without it, the jobs are skipped with a notice and the live demo's tile says
+  # so. Independent of the deploy job.
+  intentiq-config:
+    name: Is IntentIQ set up
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      configured: ${{ steps.config.outputs.configured }}
+    steps:
+      - id: config
+        env:
+          HAS_INTENTIQ_PARTNER_TOKEN: ${{ secrets.INTENTIQ_PARTNER_TOKEN != '' }}
+        run: |
+          if [ "$HAS_INTENTIQ_PARTNER_TOKEN" = true ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::/intentiq skipped. Set the INTENTIQ_PARTNER_TOKEN repository secret (IntentIQ's test partner token) to deploy it (packages/vendor-modules/intentiq/README.md#how-its-tested)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  intentiq:
+    name: Deploy /intentiq (the intentiq module, against IntentIQ), check
+    needs: intentiq-config
+    if: needs.intentiq-config.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      INTENTIQ_SITE: e2e.sharedid.dev
+      INTENTIQ_ZONE: sharedid.dev
+      INTENTIQ_PREFIX: /intentiq
+      INTENTIQ_COOKIE_DOMAIN: sharedid.dev
+      INTENTIQ_REGION: ${{ vars.INTENTIQ_REGION }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Install e2e dependencies, and the page's Prebid.js bundle
+        run: |
+          npm ci --prefix e2e
+          npm run bundle-prebid --prefix e2e
+      # The partner token goes up as the Worker's SID_MODULE_SECRETS secret, with its version (Wrangler's
+      # --secrets-file), from a file only this step can read, removed straight after; never in vars or the log.
+      - name: Deploy the Worker with intentiq and its test page (live/configs.mjs intentiq)
+        working-directory: packages/adapters/cloudflare
+        env:
+          INTENTIQ_PARTNER_TOKEN: ${{ secrets.INTENTIQ_PARTNER_TOKEN }}
+        run: |
+          node live/configs.mjs intentiq
+          secrets="$RUNNER_TEMP/intentiq-secrets.json"
+          trap 'rm -f "$secrets"' EXIT
+          (umask 077 && node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ SID_MODULE_SECRETS: JSON.stringify({ intentiq: { partner: process.env.INTENTIQ_PARTNER_TOKEN } }) }))' "$secrets")
+          npx wrangler deploy --config live/.out/intentiq.json --secrets-file "$secrets"
+          npx wrangler deploy --config live/.out/intentiq-site.json
+      # The first request waits up to 150 seconds for the new versions to answer.
+      - name: The real address and country arrive, forged headers change nothing (scripts/check-live-site.ts)
+        run: npx tsx scripts/check-live-site.ts --site "https://$INTENTIQ_SITE" --base-path "$INTENTIQ_PREFIX/_sid" --cookie-domain "$INTENTIQ_COOKIE_DOMAIN" --wait 150
+      - name: verify-deployment
+        run: npm run verify-deployment -- --site "https://$INTENTIQ_SITE" --endpoint "https://$INTENTIQ_SITE$INTENTIQ_PREFIX/_sid"
+
+  # The browser tests on /intentiq/, with the IntentIQ tests on (E2E_MODULES=intentiq): with consent IntentIQ's ID from
+  # its real API (or, tolerated and recorded, an answer without one), never a module error; nothing sent with denied
+  # consent or Global Privacy Control.
+  intentiq-browsers:
+    name: Prebid.js end to end, live on /intentiq (${{ matrix.browser }})
+    needs: intentiq
+    runs-on: ubuntu-latest
+    outputs:
+      infrastructure: ${{ steps.browser.outputs.infrastructure }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Install e2e dependencies
+        working-directory: e2e
+        run: npm ci
+      - name: Install the browser and its system dependencies
+        id: browser
+        uses: ./.github/actions/install-browser
+        with:
+          browser: ${{ matrix.browser }}
+      - name: Unmodified Prebid.js against https://e2e.sharedid.dev/intentiq/ (${{ matrix.browser }})
+        working-directory: e2e
+        env:
+          E2E_BASE_URL: https://e2e.sharedid.dev
+          E2E_PATH: /intentiq
+          E2E_COOKIE_DOMAIN: sharedid.dev
+          E2E_MODULES: intentiq
+        run: npx playwright test --project=${{ matrix.browser }}
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-live-intentiq-${{ matrix.browser }}
+          path: e2e/test-results
+          retention-days: 7
+
   # GDPR for a real visitor in the EU: the function sharedid-eu-visitor in eu-central-1 (deployed by the AWS live tests)
   # requests e2e.sharedid.dev/_sid from a German address (.github/actions/eu-visitor). It needs the AWS live tests'
   # role, AWS_E2E_ROLE_ARN; without it, it's skipped.
@@ -340,10 +462,11 @@ jobs:
   # On main: a failing run after a merge or overnight opens an issue, or comments on the open one, so it isn't missed;
   # a passing run (a merge, overnight, on demand, or a re-run of the failed jobs) closes it. See
   # .github/actions/live-issue.
-  # The EU visitor (eu-visitor) is skipped without the AWS role; the other jobs must pass.
+  # The EU visitor (eu-visitor) is skipped without the AWS role, and the intentiq jobs without IntentIQ's test partner
+  # token; when they run, they must pass like the other jobs.
   report:
     name: Report the run
-    needs: [deploy, browsers, platform, platform-browsers, id5, id5-browsers, eu-visitor]
+    needs: [deploy, browsers, platform, platform-browsers, id5, id5-browsers, intentiq, intentiq-browsers, eu-visitor]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

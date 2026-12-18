@@ -10,14 +10,15 @@
 
   // site: the deployment's e2e page, with the results panel. jobs: the workflow's jobs that test this deployment (all
   // when absent). embed: same site as e2e.sharedid.dev, so it can run in a frame here with its first-party cookie.
+  // skipped: what to say when the tile's jobs were all skipped, for a deployment that waits on something to be set up.
   var LIVE = [
     {
       name: 'Cloudflare Worker',
       shape: 'A Worker on the site\u2019s own route, e2e.sharedid.dev/_sid/*, beside the static site on the same hostname.',
       site: 'https://e2e.sharedid.dev/',
       workflow: 'e2e-cloudflare.yml',
-      // Not the /id5 or /platform jobs: those tiles’ own.
-      jobs: /^(?!.*\/(?:id5\b|platform))/,
+      // Not the /id5, /intentiq or /platform jobs: those tiles’ own.
+      jobs: /^(?!.*\/(?:id5\b|intentiq\b|platform))/,
       embed: true
     },
     {
@@ -26,6 +27,15 @@
       site: 'https://e2e.sharedid.dev/id5/',
       workflow: 'e2e-cloudflare.yml',
       jobs: /\/id5\b/,
+      embed: true
+    },
+    {
+      name: 'Cloudflare Worker with IntentIQ',
+      shape: 'A third Worker, built with the intentiq module, on e2e.sharedid.dev/intentiq/_sid/*: it fetches IntentIQ’s IDs from IntentIQ’s API server-to-server, with the SharedID as a first-party ID, beside a copy of the page at /intentiq/.',
+      site: 'https://e2e.sharedid.dev/intentiq/',
+      workflow: 'e2e-cloudflare.yml',
+      jobs: /\/intentiq\b/,
+      skipped: 'Not deployed yet \u2014 needs IntentIQ\u2019s test partner token (the INTENTIQ_PARTNER_TOKEN secret).',
       embed: true
     },
     {
@@ -109,6 +119,12 @@
       shape: 'SharedID Edge beside Google\u2019s real server-side Tag Manager image and the SharedID variable template, in docker compose on the runner.',
       workflow: 'e2e-sgtm.yml',
       jobs: /sGTM, on Google/
+    },
+    {
+      name: 'IntentIQ against a stub (CI)',
+      shape: 'The Node.js server\u2019s container image with the intentiq module, behind nginx, against a stub of IntentIQ\u2019s API in a container of its own: the conformance cases and checks of what IntentIQ would receive, the cache and every consent denial.',
+      workflow: 'ci.yml',
+      jobs: /^Container image \(build, smoke tests, conformance behind nginx\)$/
     },
     {
       name: 'Real Safari (macOS)',
@@ -247,7 +263,8 @@
       var state = result.state;
       node.setAttribute('data-status', state);
       node.querySelector('.icon').textContent = ICONS[state];
-      var words = { pass: 'Passed', fail: 'Failed', info: 'Didn\u2019t run (skipped or cancelled: not set up, an earlier job failed, or no runner)' }[state];
+      var skippedAll = jobs.length > 0 && jobs.every(function (job) { return job.conclusion === 'skipped'; });
+      var words = { pass: 'Passed', fail: 'Failed', info: skippedAll && tile.skipped ? tile.skipped : 'Didn\u2019t run (skipped or cancelled: not set up, an earlier job failed, or no runner)' }[state];
       var which = result.skippedNewer > 0
         ? ' in the latest live run on main that ran these tests (newer runs skipped or cancelled them), '
         : ' in the latest live run on main, ';

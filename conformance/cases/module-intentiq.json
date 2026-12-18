@@ -1,0 +1,553 @@
+{
+  "$schema": "../case-file.schema.json",
+  "description": "The intentiq vendor module (SID_MODULES=intentiq, the partner token conformance-token in SID_MODULE_SECRETS, region us), which sends a GET to IntentIQ's ProfilesEngineServlet from run, through core: here to the local stand-in for IntentIQ's API (conformance/src/upstream-stand-in.ts), which answers with one EID (IIQ*conformance) whose UID ext.sent echoes what the request carried (dpi, ip, ipv6, uas, pcid, idtype, iiquid, and the gdpr-consent header as consent), with cttl two hours in milliseconds. The answer is returned in eids and cached in the HttpOnly sid_intentiq cookie (the TTL plus 7 days for iiquid). A uas containing intentiq-stub-optout gets IntentIQ's opt-out, one containing intentiq-stub-empty an answer without IDs. Nothing is sent, and an existing cache cookie is deleted, on opt-out, GPC, COPPA, a us_privacy or GPP US opt-out, where GDPR applies without a TC string, or without IntentIQ's TCF vendor consent (GVL ID 1323); nothing is sent from a client IP that is not routable (192.0.2.77, a documentation address). Requests carry the client IP as X-Forwarded-For (with SID_TRUST_PROXY) and CF-Connecting-IP (Workers): 203.0.114.7, a routable address outside the documentation ranges, which CI makes local for the relayed targets. The SharedID is the request's _pubcid cookie, so it's fixed. The cache cookie sent with denials holds {\"r\":1,\"k\":\"none\"}, which is too old to be used and must still be deleted. TC strings: CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAAKVwAQKVgAAAA.eAAAAAAAAA has consent for vendor 1323, purposes 1 and 2 (core segment and publisher segment) and Special Feature 1; CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAABBwAQBBgAAAA.eAAAAAAAAA the same for vendor 131 instead (both range-encoded, from packages/core/test/helpers.ts's tcString). DBABLA~CVQaAAAAAABA.QA is US National v2 with SaleOptOut=1. What the target-dependent fields (ref, gdpr) carry, iiquid from an expired cache, and the cache answering the next request without a second call are checked by conformance/src/intentiq-checks.ts. SID_MODULE_TIMEOUT_MS is 3000 and the module's timeoutMs 2000, so a busy test machine doesn't time out.",
+  "build": [
+    "vendor-modules"
+  ],
+  "config": {
+    "SID_MODULES": "intentiq",
+    "SID_MODULE_CONFIG": "{\"intentiq\":{\"timeoutMs\":2000}}",
+    "SID_MODULE_SECRETS": "{\"intentiq\":{\"partner\":\"conformance-token\"}}",
+    "SID_MODULE_TIMEOUT_MS": "3000",
+    "SID_TRUST_PROXY": "true"
+  },
+  "cases": [
+    {
+      "name": "fetches the IntentIQ IDs with the client IP, user agent, site and SharedID, returns them in eids and caches them",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "valuePattern": "^%7B[A-Za-z0-9%._~!*'()-]+$",
+            "maxAge": 612000,
+            "httpOnly": true,
+            "sameSite": "Lax",
+            "path": "/"
+          }
+        ],
+        "jsonIncludes": {
+          "eids": [
+            {
+              "source": "pubcid.org",
+              "uids": [
+                {
+                  "id": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+                  "atype": 1
+                }
+              ]
+            },
+            {
+              "source": "intentiq.com",
+              "uids": [
+                {
+                  "id": "IIQ*conformance",
+                  "atype": 1,
+                  "ext": {
+                    "sent": {
+                      "dpi": "conformance-token",
+                      "ip": "203.0.114.7",
+                      "ipv6": null,
+                      "uas": "Mozilla/5.0 (conformance)",
+                      "pcid": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+                      "idtype": "0",
+                      "iiquid": null,
+                      "consent": null
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "status": "ok"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "fetches them on /sync too, where only the cache cookie is set",
+      "request": {
+        "path": "/_sid/sync",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/gif",
+          "x-sharedid-modules": "intentiq=ok"
+        },
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "valuePattern": "^%7B[A-Za-z0-9%._~!*'()-]+$",
+            "maxAge": 612000,
+            "httpOnly": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "fetches them where GDPR applies with IntentIQ's vendor consent, sending the TC string in the gdpr-consent header",
+      "request": {
+        "path": "/_sid/v1?gdpr=1&gdpr_consent=CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAAKVwAQKVgAAAA.eAAAAAAAAA",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "valuePattern": "^%7B[A-Za-z0-9%._~!*'()-]+$",
+            "httpOnly": true
+          }
+        ],
+        "jsonIncludes": {
+          "eids": [
+            {
+              "source": "pubcid.org",
+              "uids": [
+                {
+                  "id": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+                  "atype": 1
+                }
+              ]
+            },
+            {
+              "source": "intentiq.com",
+              "uids": [
+                {
+                  "id": "IIQ*conformance",
+                  "atype": 1,
+                  "ext": {
+                    "sent": {
+                      "dpi": "conformance-token",
+                      "ip": "203.0.114.7",
+                      "ipv6": null,
+                      "uas": "Mozilla/5.0 (conformance)",
+                      "pcid": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+                      "idtype": "0",
+                      "iiquid": null,
+                      "consent": "CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAAKVwAQKVgAAAA.eAAAAAAAAA"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "status": "ok"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "keeps IntentIQ's opt-out: no IntentIQ EID, and the opt-out cached",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (intentiq-stub-optout)",
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "valuePattern": "^%7B%22r%22%3A[0-9]+%2C%22k%22%3A%22optout%22%7D$",
+            "maxAge": 43200
+          }
+        ],
+        "jsonIncludes": {
+          "eids": [
+            {
+              "source": "pubcid.org",
+              "uids": [
+                {
+                  "id": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+                  "atype": 1
+                }
+              ]
+            }
+          ],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "caches an answer without IDs for its TTL, and returns no IntentIQ EID",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (intentiq-stub-empty)",
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "valuePattern": "^%7B%22r%22%3A[0-9]+%2C%22k%22%3A%22none%22%7D$",
+            "maxAge": 300
+          }
+        ],
+        "jsonIncludes": {
+          "eids": [
+            {
+              "source": "pubcid.org",
+              "uids": [
+                {
+                  "id": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+                  "atype": 1
+                }
+              ]
+            }
+          ],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "sends nothing where GDPR applies without IntentIQ's vendor consent, and deletes the cache",
+      "request": {
+        "path": "/_sid/v1?gdpr=1&gdpr_consent=CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAABBwAQBBgAAAA.eAAAAAAAAA",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d; sid_intentiq=%7B%22r%22%3A1%2C%22k%22%3A%22none%22%7D"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "jsonIncludes": {
+          "eids": [
+            {
+              "source": "pubcid.org",
+              "uids": [
+                {
+                  "id": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+                  "atype": 1
+                }
+              ]
+            }
+          ],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "ms": 0,
+                "status": "skipped",
+                "reason": "tcf: no consent for vendor 1323"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "sends nothing where GDPR applies without a TC string, and deletes the cache",
+      "request": {
+        "path": "/_sid/v1?gdpr=1",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "sid_intentiq=%7B%22r%22%3A1%2C%22k%22%3A%22none%22%7D"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "jsonIncludes": {
+          "eids": []
+        }
+      }
+    },
+    {
+      "name": "sends nothing with Global Privacy Control, and deletes the cache",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "sid_intentiq=%7B%22r%22%3A1%2C%22k%22%3A%22none%22%7D",
+          "sec-gpc": "1"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "jsonIncludes": {
+          "eids": [],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "sends nothing for a COPPA request",
+      "request": {
+        "path": "/_sid/v1?coppa=1",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (conformance)"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "noCookies": true,
+        "jsonIncludes": {
+          "eids": [],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "sends nothing after the SharedID opt-out, and deletes the cache",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "_pubcid_optout=1; sid_intentiq=%7B%22r%22%3A1%2C%22k%22%3A%22none%22%7D"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "jsonIncludes": {
+          "eids": [],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "sends nothing with a us_privacy opt-out of sale, and deletes the cache",
+      "request": {
+        "path": "/_sid/v1?us_privacy=1YYN",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d; sid_intentiq=%7B%22r%22%3A1%2C%22k%22%3A%22none%22%7D"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "jsonIncludes": {
+          "eids": [
+            {
+              "source": "pubcid.org",
+              "uids": [
+                {
+                  "id": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+                  "atype": 1
+                }
+              ]
+            }
+          ],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "sends nothing with a GPP US opt-out, without the gpp module, and deletes the cache",
+      "request": {
+        "path": "/_sid/v1?gpp=DBABLA~CVQaAAAAAABA.QA&gpp_sid=7",
+        "headers": {
+          "x-forwarded-for": "203.0.114.7",
+          "cf-connecting-ip": "203.0.114.7",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d; sid_intentiq=%7B%22r%22%3A1%2C%22k%22%3A%22none%22%7D"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "jsonIncludes": {
+          "eids": [
+            {
+              "source": "pubcid.org",
+              "uids": [
+                {
+                  "id": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+                  "atype": 1
+                }
+              ]
+            }
+          ],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "sends nothing from a client IP that is not routable (a documentation address)",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "x-forwarded-for": "192.0.2.77",
+          "cf-connecting-ip": "192.0.2.77",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "jsonIncludes": {
+          "eids": [
+            {
+              "source": "pubcid.org",
+              "uids": [
+                {
+                  "id": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+                  "atype": 1
+                }
+              ]
+            }
+          ],
+          "ext": {
+            "modules": {
+              "intentiq": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "opt-out deletes the cache",
+      "request": {
+        "path": "/_sid/optout",
+        "headers": {
+          "cookie": "sid_intentiq=%7B%22r%22%3A1%2C%22k%22%3A%22none%22%7D"
+        }
+      },
+      "expect": {
+        "status": 204,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "value": "",
+            "maxAge": 0
+          }
+        ]
+      }
+    }
+  ]
+}

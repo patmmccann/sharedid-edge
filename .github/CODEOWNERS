@@ -16,6 +16,9 @@
 # id5: the ID5 ID, fetched from ID5's documented API with the deployer's own partner number; maintained by the project.
 /packages/vendor-modules/id5/  @patmmccann
 
+# intentiq: IntentIQ's IDs, fetched from IntentIQ's server-to-server API with the deployer's own partner token; maintained by the project.
+/packages/vendor-modules/intentiq/  @patmmccann
+
 # maxmind: MaxMind's free GeoLite2 Country data, built in with the deployer's licence key; maintained by the project.
 /packages/vendor-modules/maxmind/  @patmmccann
 

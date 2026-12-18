@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ConfigError, resolveConfig } from '@sharedid-edge/core';
+import { ConfigError, defineModule, resolveConfig } from '@sharedid-edge/core';
 import { builtInModules, createEdgeHandler, edgeHandlerFromBuild, edgeHandlerFromText, edgeOptions, edgePlatformInfo, type CloudFrontResultResponse } from '../src/edge.js';
 import { edgeEvent } from './edge-events.js';
 
@@ -52,6 +52,18 @@ describe('createEdgeHandler (origin-request)', () => {
     }
     expect(Object.keys(response.headers)).not.toContain('content-length');
     expect(Object.keys(response.headers)).not.toContain('transfer-encoding');
+  });
+
+  it('keeps the host when the URI starts with //', async () => {
+    const seen: string[] = [];
+    const probe = defineModule({ name: 'probe', run: ({ url }) => { seen.push(url.href); return undefined; } });
+    const config = resolveConfig({ SID_MODULES: 'probe' });
+    for (const publicOrigin of [undefined, 'https://www.example.com']) {
+      const handler = createEdgeHandler({ config, modules: [probe], ...(publicOrigin === undefined ? {} : { publicOrigin }) });
+      const response = await handler(edgeEvent({ uri: '//evil.example/_sid/v1', querystring: 'a=1' }));
+      expect(response.status).toBe('404');
+    }
+    expect(seen).toEqual([]);
   });
 
   it('joins repeated Cookie headers, as CloudFront may pass them, and reads the ID from them', async () => {

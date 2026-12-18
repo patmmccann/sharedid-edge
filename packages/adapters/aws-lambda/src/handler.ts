@@ -63,7 +63,9 @@ function toRequest(event: LambdaEventV2, publicOrigin: string | undefined): Requ
     ?? 'localhost';
   const origin = publicOrigin ?? `https://${host}`;
   const query = event.rawQueryString ?? '';
-  const url = new URL(`${event.rawPath}${query === '' ? '' : `?${query}`}`, origin);
+  // Appended to the origin rather than resolved against it, so a path starting with `//` can't change the host.
+  const path = event.rawPath.startsWith('/') ? event.rawPath : `/${event.rawPath}`;
+  const url = new URL(`${new URL(origin).origin}${path}${query === '' ? '' : `?${query}`}`);
   const method = event.requestContext.http.method.toUpperCase();
   // Only a POST keeps its body (a forwarding module's path reads one), as a stream decoded when it's first read: core
   // reads it only when a forwarding module forwards, so no other route decodes it before its 405.
