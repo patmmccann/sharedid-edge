@@ -411,6 +411,7 @@ Each module's behaviour is specified in its own file under [`modules/`](modules)
   - [The `dbip` module](modules/dbip.md)
   - [The `ec` module](modules/ec.md)
   - [The `id5` module](modules/id5.md)
+  - [The `intentiq` module](modules/intentiq.md)
   - [The `ip2location` module](modules/ip2location.md)
   - [The `maxmind` module](modules/maxmind.md)
 <!-- generated:spec-modules:end -->

@@ -37,7 +37,7 @@ const target = await startTarget(targetName, {
   SID_TRUST_PROXY: 'true'
 }, ['vendor-modules']);
 try {
-  const stub = target.id5Stub;
+  const stub = target.vendorStubs?.['id5'];
   if (stub === undefined) throw new Error(`the ${targetName} target has no ID5 stub`);
   /** What the stub has received so far. */
   const received = async (): Promise<readonly Record<string, unknown>[]> => await (await fetch(new URL('/__requests', stub))).json() as Record<string, unknown>[];

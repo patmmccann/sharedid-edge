@@ -1,6 +1,9 @@
-import { defineModule, preciseLocationDenial, type ConsentContext, type EdgeModule, type Eid, type ModuleContext, type ModuleCookie, type ModuleResult, type PlatformInfo } from '@sharedid-edge/core';
+import { defineModule, type ConsentContext, type EdgeModule, type Eid, type ModuleContext, type ModuleCookie, type ModuleResult } from '@sharedid-edge/core';
 import { gppSignal } from '@sharedid-edge/module-gpp';
-import { formatIpv4, formatIpv6, parseIp, type ParsedIp } from '@sharedid-edge/module-ip';
+import { routableClientAddress } from '@sharedid-edge/module-ip';
+
+// Shared with the intentiq module, from the ip module; re-exported under the names this module has always used.
+export { isRoutableIp, routableClientAddress as clientAddress } from '@sharedid-edge/module-ip';
 
 /**
  * The ID5 ID, fetched server-to-server: the worker asks ID5's API for the visitor's ID5 ID, with the deployment's own
@@ -331,41 +334,6 @@ export function id5Denial(context: Pick<ModuleContext, 'storage' | 'consent'>): 
   return undefined;
 }
 
-/** Whether an address is routable on the public internet: never a private, loopback, link-local, shared, reserved or documentation one. */
-export function isRoutableIp(ip: ParsedIp): boolean {
-  if (ip.version === 4) {
-    const [a = 0, b = 0, c = 0] = ip.octets;
-    return !(a === 0 || a === 10 || a === 127 || a >= 224
-      || (a === 100 && b >= 64 && b <= 127)
-      || (a === 169 && b === 254)
-      || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 0 && (c === 0 || c === 2))
-      || (a === 192 && b === 88 && c === 99)
-      || (a === 192 && b === 168)
-      || (a === 198 && (b === 18 || b === 19))
-      || (a === 198 && b === 51 && c === 100)
-      || (a === 203 && b === 0 && c === 113));
-  }
-  const [h0 = 0, h1 = 0] = ip.hextets;
-  // Global unicast (2000::/3) only, without the documentation ranges, IETF protocol assignments (Teredo among them) and 6to4.
-  if ((h0 & 0xe000) !== 0x2000) return false;
-  if (h0 === 0x2001 && (h1 === 0x0db8 || h1 < 0x0200)) return false;
-  if (h0 === 0x2002) return false;
-  return !(h0 === 0x3fff && h1 < 0x1000);
-}
-
-/**
- * The client address to send to ID5: `{ ip }` for a routable IPv4 address, `{ ipv6 }` for a routable IPv6 one; undefined
- * when there's none, it isn't routable, or consent doesn't allow a full IP address (`preciseLocationDenial`). Without
- * one the module doesn't ask ID5 at all: ID5 would otherwise see the worker's address.
- */
-export function clientAddress(platform: Pick<PlatformInfo, 'clientIp'>, consent: ConsentContext): { readonly ip: string } | { readonly ipv6: string } | undefined {
-  if (platform.clientIp === undefined || preciseLocationDenial(consent) !== undefined) return undefined;
-  const ip = parseIp(platform.clientIp);
-  if (ip === undefined || !isRoutableIp(ip)) return undefined;
-  return ip.version === 4 ? { ip: formatIpv4(ip.octets) } : { ipv6: formatIpv6(ip.hextets) };
-}
-
 /** What goes into a request to ID5 besides the settings. */
 export interface Id5RequestInput {
   readonly address: { readonly ip: string } | { readonly ipv6: string };
@@ -457,7 +425,7 @@ async function run(context: ModuleContext): Promise<ModuleResult | undefined> {
   // Due a refresh: until it succeeds, the cached EIDs (under 30 days old) are still returned.
   const fallback = cache?.o === 1 ? undefined : cache;
   const { fetch } = context;
-  const address = clientAddress(context.platform, consent);
+  const address = routableClientAddress(context.platform, consent);
   const ua = context.request.headers.get('User-Agent')?.trim() ?? '';
   if (fetch === undefined || address === undefined || ua === '' || ua.length > 1024 || !PRINTABLE.test(ua)) return eidsOf(fallback);
   // `browsers: "webkit27"`: other browsers can reach ID5 themselves, so nothing is sent for them; a cached answer still serves.
