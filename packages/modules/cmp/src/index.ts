@@ -115,6 +115,23 @@ const flag = (value: unknown): Answer => (value === true ? 'granted' : value ===
 
 type Cookies = ReadonlyMap<string, string>;
 
+/** A cookie's fields: every distinct value each key has, since a key may repeat. */
+type Fields = Map<string, Set<string>>;
+
+function addField(fields: Fields, key: string, value: string): void {
+  fields.set(key, (fields.get(key) ?? new Set<string>()).add(value));
+}
+
+/**
+ * A category's answer from every value its key has: denied when any is `denied`, so a repeat can't hide a refusal;
+ * granted when its only value is `granted` and `grants` holds; otherwise (missing, conflicting) unknown.
+ */
+function category(fields: Fields, key: string, granted: string, denied: string, grants = true): Answer {
+  const values = fields.get(key);
+  if (values?.has(denied) === true) return 'denied';
+  return grants && values?.size === 1 && values.has(granted) ? 'granted' : undefined;
+}
+
 /**
  * Cookiebot: `CookieConsent`, a URL-encoded JavaScript object literal such as
  * `{stamp:'…',necessary:true,preferences:false,statistics:true,marketing:false,ver:1,utc:…}`.
@@ -127,21 +144,17 @@ function cookiebot(cookies: Cookies, reader: CmpReader): Answer {
   if (raw === undefined || raw === '-1') return undefined;
   const text = decoded(raw);
   if (text === undefined || !text.startsWith('{') || !text.endsWith('}')) return undefined;
-  const fields = new Map<string, string>();
+  const fields: Fields = new Map();
   for (const part of text.slice(1, -1).split(',')) {
     const colon = part.indexOf(':');
-    if (colon > 0) {
-      const key = part.slice(0, colon).trim();
-      if (fields.has(key)) return undefined;
-      fields.set(key, part.slice(colon + 1).trim());
-    }
+    if (colon > 0) addField(fields, part.slice(0, colon).trim(), part.slice(colon + 1).trim());
   }
-  if (fields.get('stamp') === "'-1'") return undefined;
-  const implied = fields.get('method') === "'implied'";
-  return all(reader.categories.map(category => {
-    const value = fields.get(category);
-    return value === 'false' ? 'denied' : value === 'true' && !implied ? 'granted' : undefined;
-  }));
+  const stamp = fields.get('stamp')?.size ?? 0;
+  if (stamp === 1 && fields.get('stamp')?.has("'-1'") === true) return undefined;
+  // Grants count only with at most one stamp (not '-1') and at most one method, not 'implied'; refusals always count.
+  const method = fields.get('method');
+  const grants = stamp < 2 && (method?.size ?? 1) === 1 && method?.has("'implied'") !== true;
+  return all(reader.categories.map(key => category(fields, key, 'true', 'false', grants)));
 }
 
 /**
@@ -153,23 +166,16 @@ function onetrust(cookies: Cookies, reader: CmpReader): Answer {
   const raw = cookies.get(reader.cookie ?? 'OptanonConsent');
   const closed = cookies.get('OptanonAlertBoxClosed');
   if (raw === undefined || closed === undefined || closed === '') return undefined;
-  const groups = new Map<string, string>();
-  // Read by hand rather than with URLSearchParams, which not every platform has (EdgeWorkers doesn't).
-  const fields = raw.split('&').filter(pair => pair.startsWith('groups='));
-  if (fields.length !== 1) return undefined;
-  const field = fields[0];
-  for (const entry of (decoded((field ?? '').slice('groups='.length).replaceAll('+', ' ')) ?? '').split(',')) {
-    const colon = entry.lastIndexOf(':');
-    if (colon > 0) {
-      const key = entry.slice(0, colon);
-      if (groups.has(key)) return undefined;
-      groups.set(key, entry.slice(colon + 1));
+  const groups: Fields = new Map();
+  // Read by hand rather than with URLSearchParams, which not every platform has (EdgeWorkers doesn't). Every `groups`
+  // field counts, so a repeated one can't hide a refusal.
+  for (const field of raw.split('&').filter(pair => pair.startsWith('groups='))) {
+    for (const entry of (decoded(field.slice('groups='.length).replaceAll('+', ' ')) ?? '').split(',')) {
+      const colon = entry.lastIndexOf(':');
+      if (colon > 0) addField(groups, entry.slice(0, colon), entry.slice(colon + 1));
     }
   }
-  return all(reader.categories.map(group => {
-    const value = groups.get(group);
-    return value === '1' ? 'granted' : value === '0' ? 'denied' : undefined;
-  }));
+  return all(reader.categories.map(group => category(groups, group, '1', '0')));
 }
 
 /**
@@ -198,20 +204,15 @@ function complianz(cookies: Cookies, reader: CmpReader): Answer {
 function cookieyes(cookies: Cookies, reader: CmpReader): Answer {
   const raw = cookies.get(reader.cookie ?? 'cookieyes-consent');
   if (raw === undefined) return undefined;
-  const fields = new Map<string, string>();
+  const fields: Fields = new Map();
   for (const part of (decoded(raw) ?? '').split(',')) {
     const colon = part.indexOf(':');
-    if (colon > 0) {
-      const key = part.slice(0, colon);
-      if (fields.has(key)) return undefined;
-      fields.set(key, part.slice(colon + 1));
-    }
+    if (colon > 0) addField(fields, part.slice(0, colon), part.slice(colon + 1));
   }
-  if (fields.get('action') !== 'yes') return undefined;
-  return all(reader.categories.map(category => {
-    const value = fields.get(category);
-    return value === 'yes' ? 'granted' : value === 'no' ? 'denied' : undefined;
-  }));
+  // Without `action:yes` the cookie is the pre-choice default. With conflicting `action` values refusals count, grants don't.
+  const action = fields.get('action');
+  if (action?.has('yes') !== true) return undefined;
+  return all(reader.categories.map(key => category(fields, key, 'yes', 'no', action.size === 1)));
 }
 
 

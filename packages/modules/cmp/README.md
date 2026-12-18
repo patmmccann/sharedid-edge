@@ -91,7 +91,7 @@ In order, as the [specification](../../../spec/SPEC.md#opt-out-and-consent) has 
 
 A cookie the CMP writes **before** the visitor chooses isn't the visitor's answer, and is ignored where the CMP marks it (OneTrust, CookieYes, Complianz, Cookiebot's implied consent; see the formats below).
 
-Ambiguous repeated fields in Cookiebot or CookieYes, and repeated `groups` fields or group IDs in OneTrust, are treated as unknown.
+A field repeated in Cookiebot's or CookieYes's cookie, or a group repeated in OneTrust's (in one `groups` field or several), counts as a refusal when any of its values refuses; otherwise the values must agree to grant, and differing values are unknown.
 
 This only decides the SharedID (and what `reflect` and other modules see as `storage`). It doesn't change the other consent rules: modules that declare TCF `purposes` still need a TC string where GDPR applies, and so does precise location (`ip`, `geo`).
 
