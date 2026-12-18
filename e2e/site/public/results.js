@@ -15,8 +15,8 @@
 //   - the HttpOnly recovery copy, on demand: "Delete _pubcid" deletes the script-readable cookie, as Safari's cap would,
 //     and asks /_sid/v1 again, which should restore the same id from _pubcid_sv (X-SharedID-Source: recovery);
 //   - the reflect and clickid modules, from cookies alone: Prebid.js's Unified ID, pbjs-unifiedid, and LiveIntent's _lc2_fpi (outside GDPR), server-set for a
-//     year and back after "Delete pbjs-unifiedid and reload", and a landing page's ?gclid= kept in _sid_gclid. Their controls reload the page,
-//     so Prebid.js's pixel call is still the only request.
+//     year and back after "Delete pbjs-unifiedid and reload", Lotame's _cc_id (with ?lotame=on), and a landing page's ?gclid= kept in _sid_gclid. Their controls reload the page,
+//     so Prebid.js's pixel call is still the only request to the endpoint.
 //
 // Every check is a row with data-check="<name>" and data-status="pass" | "fail" | "info" | "pending"; the summary is
 // #sid-verdict with the same data-status. tests/prebid-sharedid.spec.ts reads them.
@@ -33,6 +33,8 @@
 
   // Before Prebid.js runs: whether this browser already had an id from an earlier visit.
   var before = readCookie('_pubcid');
+  // And Lotame's _cc_id: there before Prebid.js runs, the pixel call carries it and the worker sets it again.
+  var lotameBefore = readCookie('_cc_id');
 
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
@@ -110,6 +112,7 @@
     ['id5', 'ID5 ID (server-to-server)'],
     ['reflect', 'Unified ID (pbjs-unifiedid), kept by the reflect module'],
     ['liveintent', 'LiveIntent (_lc2_fpi), kept by the reflect module'],
+    ['lotame', 'Lotame Panorama ID (_cc_id), kept by the reflect module'],
     ['clickid', 'An ad click ID kept by the clickid module'],
     ['device', 'Device data (the ua module)'],
     ['bot', 'Bot verdict (the bot and ua modules)'],
@@ -671,13 +674,91 @@
     });
   }
 
+  // Lotame: with ?lotame=on, Prebid.js's Lotame Panorama ID module asks Lotame's ID hosts (id.crwdcntrl.net, and
+  // c.ltmsphrcl.net in Safari) for the visitor's profile ID, and writes it to the _cc_id cookie (and a copy in local
+  // storage) from page script for 270 days, on the root domain; Safari keeps such cookies for 7 days at most.
+  // panoramaId and panoramaId_expiry are local storage only (storageControl keeps the module to what Lotame
+  // discloses). The worker sets _cc_id again on Prebid.js's pixel call, for 270 days, with an HttpOnly backup; with
+  // storage.serverSet the module doesn't rewrite an unchanged _cc_id. "Delete _cc_id and reload" reloads with
+  // ?lotameWas=<ID>: the pixel call should bring that ID back.
+  var LOTAME_ID = '_cc_id';
+
+  function lotameCheck() {
+    var was = params.get('lotameWas');
+    var about = ['Prebid.js\u2019s Lotame Panorama ID module asks Lotame for your profile ID and writes it to ', code(LOTAME_ID),
+      ' from page script, for 270 days; Safari keeps such cookies for 7 days at most. The worker sets it again on Prebid.js\u2019s ',
+      code(SID + '/sync'), ' call, for 270 days, with an HttpOnly backup. Only ', code(LOTAME_ID), ' is a cookie: ',
+      code('panoramaId'), ' and ', code('panoramaId_expiry'), ' stay in local storage. '];
+    if (params.get('lotame') !== 'on') {
+      var on = el('a', { id: 'sid-lotame-on', href: withParams({ lotame: 'on', lotameWas: null }), text: 'Reload with Lotame\u2019s Panorama ID (?lotame=on)' });
+      report('lotame', 'info', 'Lotame Panorama ID: not on this page view', about.concat([
+        'This page loads the module only with ', code('?lotame=on'), ': it calls Lotame\u2019s ID hosts. ', el('br'), on
+      ]));
+      return Promise.resolve();
+    }
+    var restore = button('Delete _cc_id and reload', function () {
+      var value = readCookie(LOTAME_ID);
+      deleteCookie(LOTAME_ID);
+      location.assign(withParams({ lotameWas: value === undefined ? null : decodeURIComponent(value) }));
+    });
+    restore.id = 'sid-lotame-delete';
+    var expected = was === null ? undefined : encodeURIComponent(was);
+    // On a first visit Lotame's answer can come after the pixel call; the module writes _cc_id once it has.
+    return wait(function () {
+      var value = readCookie(LOTAME_ID);
+      return expected === undefined ? value !== undefined : value === expected;
+    }, 5000).then(function () {
+      return storedCookie(LOTAME_ID);
+    }).then(function (cookie) {
+      var value = readCookie(LOTAME_ID);
+      var left = daysLeft(cookie);
+      var kept = left === undefined
+        ? ['This browser doesn\u2019t show cookie expiry to page script (the Cookie Store API' +
+          (location.protocol === 'https:' ? '' : ', which needs https') + '); the worker sets it with ', code('Max-Age=23328000'), '. ']
+        : ['Your browser will keep it for ' + left + ' days. '];
+      var now = ['Now: ', code(LOTAME_ID + '=' + String(value)), '. '];
+      if (value === undefined) {
+        var consent = params.get('consent');
+        // The module keeps Lotame's answer, a refusal too, until panoramaId_expiry: the reload clears it to ask again.
+        var outside = button('Reload as a visitor GDPR doesn\u2019t apply to', function () {
+          try { localStorage.removeItem('panoramaId_expiry'); } catch (e) { /* no local storage: nothing stored */ }
+          location.assign(withParams({ consent: 'notApplicable', lotameWas: null }));
+        });
+        outside.id = 'sid-lotame-outside';
+        var gdpr = consent === 'notApplicable' || consent === 'none' ? [] : ['Where GDPR applies, Lotame may refuse this page\u2019s test consent string. ', el('br'), outside];
+        report('lotame', was === null ? 'info' : 'fail', was === null ? 'No Lotame profile ID on this page view' : '_cc_id didn\u2019t come back',
+          about.concat(was === null ? ['Lotame gave no profile ID, or hasn\u2019t answered yet. '] : [], gdpr, [el('br'), restore]));
+      } else if (was !== null) {
+        var same = value === expected;
+        report('lotame', same ? 'pass' : 'fail', same ? 'The worker brought _cc_id back, with the same ID' : '_cc_id came back with another ID', about.concat([
+          'You deleted it, with ', code(was), ', and reloaded. The pixel call restored it from the backup. '
+        ], now, kept, [el('br'), restore]));
+      } else if (lotameBefore !== value) {
+        report('lotame', 'info', 'Lotame wrote _cc_id from page script on this page view', about.concat(now, kept,
+          ['The next page view\u2019s pixel call carries it, and the worker sets it from the server for 270 days. ', el('br'), restore]));
+      } else if (left !== undefined && left > 260) {
+        report('lotame', 'pass', 'The server keeps _cc_id for ' + left + ' days', about.concat(['This page view\u2019s pixel call carried it. '], now, kept, [el('br'), restore]));
+      } else if (left !== undefined && left <= 8) {
+        // The 7-day cap on a script-set cookie, though the pixel call carried it: the worker didn't set it, or (without
+        // storage.serverSet, ?lotameServerSet=off) the module wrote it from page script again after the call.
+        var serverSet = params.get('lotameServerSet') !== 'off';
+        report('lotame', serverSet ? 'fail' : 'info', 'Your browser caps _cc_id at ' + left + ' days', about.concat(now, kept, [
+          serverSet ? 'This page view\u2019s pixel call carried it, but the worker didn\u2019t set it again. ' : 'Without storage.serverSet the module writes it from page script again when it asks Lotame. ',
+          el('br'), restore
+        ]));
+      } else {
+        report('lotame', 'info', '_cc_id is here: delete it to see it come back', about.concat(now, kept, [el('br'), restore]));
+      }
+    });
+  }
+
   // clickid: a landing page's ?gclid=, read from the pixel call's Referer, kept in a server-set _sid_gclid
   // (<seconds>.<gclid>) for 90 days. The "try it" link reloads the page with a made-up click ID.
   function clickidCheck() {
     var gclid = params.get('gclid');
     var tryIt = el('a', {
       id: 'sid-gclid-try',
-      href: withParams({ gclid: 'demo-' + Math.random().toString(36).slice(2, 10), unifiedIdWas: null, liveIntentWas: null }),
+      href: withParams({ gclid: 'demo-' + Math.random().toString(36).slice(2, 10), unifiedIdWas: null, liveIntentWas: null, lotameWas: null }),
       text: 'Try it: reload this page as an ad click\u2019s landing page, with ?gclid=demo-\u2026'
     });
     function clickId(value) { return value === undefined ? undefined : decodeURIComponent(value).replace(/^[0-9]+\./, ''); }
@@ -724,7 +805,7 @@
         var why = optedOut ? 'You opted out (_pubcid_optout), so Prebid.js stores no ID.'
           : consent === 'denied' ? 'This page view denies consent (?consent=denied), so Prebid.js stores no ID.' : '';
         report('sync', why ? 'info' : 'fail', 'Prebid.js didn\u2019t call ' + SID + '/sync', [why || 'No pixelUrl request within 15 seconds.']);
-        ['cookie', 'same-id', 'eids', 'lifetime', 'worker', 'recovery', 'modules', 'id5', 'reflect', 'liveintent', 'clickid', 'device', 'bot', 'eip'].forEach(function (name) {
+        ['cookie', 'same-id', 'eids', 'lifetime', 'worker', 'recovery', 'modules', 'id5', 'reflect', 'liveintent', 'lotame', 'clickid', 'device', 'bot', 'eip'].forEach(function (name) {
           report(name, 'info', rows[name].querySelector('.sid-title').textContent.replace(/[:\u2026]+$/, '') + ': not checked', []);
         });
         return undefined;
@@ -765,7 +846,7 @@
       report('eids', eidId !== undefined && eidId === cookieId ? 'pass' : 'fail', eidId === cookieId ? 'The ID goes into every bid request' : 'The ID isn\u2019t in the bid request EIDs', [
         'Prebid.js adds these EIDs to every bid request, as ', code('ortb2.user.ext.eids'), ' (', code('pbjs.getUserIdsAsEids()'), '):', json(eids)
       ]);
-      var checks = [lifetime(), reflectCheck(), liveIntentCheck(), clickidCheck()];
+      var checks = [lifetime(), reflectCheck(), liveIntentCheck(), lotameCheck(), clickidCheck()];
       if (automated) {
         report('worker', 'info', 'What the worker says: not asked', [
           'Under automation the page sends nothing of its own to the endpoint. ', button('Ask the worker', function () { void workerChecks(cookieId); })

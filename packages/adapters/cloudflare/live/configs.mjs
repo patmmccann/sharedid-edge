@@ -31,7 +31,7 @@ function need(name) {
 
 /**
  * One publisher site's settings, as the Cloudflare e2e environment's (wrangler.jsonc, env.e2e) so the Playwright tests
- * pass against it: no pixel caching, reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash) and _ga, and clickid; plus ip and
+ * pass against it: no pixel caching, reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash), LiveIntent's _lc2_fpi, Lotame's _cc_id and _ga, and clickid; plus ip and
  * geo, which the live checks read.
  */
 function e2eSite(cookieDomain) {
@@ -48,6 +48,8 @@ function e2eSite(cookieDomain) {
           // LiveIntent's first-party ID (LiveConnect writes it on the cookie domain), the saved one winning over a new one.
           { name: '_lc2_fpi', maxAgeDays: 400, httpOnly: false, restore: true, prefer: 'backup' },
           { name: '_lc2_fpi_meta', maxAgeDays: 400, httpOnly: false, restore: true },
+          // Lotame's profile ID (the Panorama ID module writes it on the root domain, the cookie domain here).
+          { name: '_cc_id', maxAgeDays: 270, httpOnly: false, restore: true },
           { name: '_ga', maxAgeDays: 400, restore: true }
         ]
       }

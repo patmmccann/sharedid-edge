@@ -66,9 +66,10 @@
           storage: { type: 'cookie', name: '_li_pbid', expires: 1 }
         }]).concat(new URLSearchParams(location.search).get('lotame') !== 'on' ? [] : [{
           // Prebid.js's Lotame Panorama ID module, as a publisher configures it. Its ID hosts (id.crwdcntrl.net, and
-          // c.ltmsphrcl.net in Safari) are fixed in the module, so it loads only with ?lotame=on, and the tests that turn
-          // it on answer those hosts from a stub in the browser (page.route): nothing goes to Lotame. It writes the
-          // profile ID _cc_id (9 months), panoramaId and panoramaId_expiry from page script on the root domain;
+          // c.ltmsphrcl.net in Safari) are fixed in the module, so it loads only with ?lotame=on: then the page calls
+          // Lotame, except in the local tests, which answer those hosts from a stub in the browser (page.route). It
+          // writes the profile ID _cc_id (9 months) as a cookie on the root domain, and panoramaId and panoramaId_expiry
+          // in local storage (storageControl blocks their cookies, which Lotame doesn't disclose), from page script;
           // SharedID Edge's reflect module sets _cc_id again from the server. storage.serverSet (Prebid.js 11.56.0 and
           // later) makes it skip rewriting _cc_id and panoramaId when they already hold the value;
           // ?lotameServerSet=off leaves it out.

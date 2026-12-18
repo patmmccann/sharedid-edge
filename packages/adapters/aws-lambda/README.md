@@ -375,7 +375,7 @@ The [Live tests (AWS) workflow](../../../.github/workflows/e2e-aws.yml) checks t
 
 | Stack | What |
 | --- | --- |
-| `sharedid-e2e` | This package's `template.yaml` with the Cloudflare `e2e` environment's settings (no pixel caching, `reflect` with Prebid.js's Unified ID (`pbjs-unifiedid`, `pbjs-unifiedid_cst`) and `_ga`, `clickid`), on `/_sid` |
+| `sharedid-e2e` | This package's `template.yaml` with the Cloudflare `e2e` environment's settings (no pixel caching, `reflect` with Prebid.js's Unified ID (`pbjs-unifiedid`, `pbjs-unifiedid_cst`), LiveIntent's `_lc2_fpi` and `_lc2_fpi_meta`, Lotame's `_cc_id` and `_ga`, `clickid`), on `/_sid` |
 | `sharedid-e2e-platform` | `template.yaml` with `SID_MODULES=ip,geo,ua,bot,reflect,clickid` (the modules that read what CloudFront passes, and the `e2e` settings), no pixel caching, `SID_SKIP_BOTS=declared` and an allowed origin, and, with the `ENCRYPTED_IP_TEST_KEY` repository secret, the opt-in `encrypted-ip` module (the workflow then bundles it in, for every stack, and only this one lists it; see the [Cloudflare live tests](../cloudflare/README.md#live-tests) for the secret), on `/platform/_sid`: the endpoint of the copy of the test page at `/platform/`, the [live demo](https://e2e.sharedid.dev/demo/)'s platform-modules tile |
 | `sharedid-e2e-site` | [`live/site.yaml`](live/site.yaml): a private S3 bucket with the test page and its Prebid.js bundle (`e2e/site/public`), at `/` and as a copy under `platform/` (the page is also the object `platform/`, which CloudFront fetches for `/platform/`), behind a distribution with S3 origin access control. Both functions' behaviours are added as [for an existing distribution](#add-the-behaviour-to-an-existing-distribution), with the managed `CachingDisabled` and `AllViewerExceptHostHeader` policies. |
 | `sharedid-e2e-conformance` | `template.yaml` with `CreateDistribution=true` and the default settings, on a distribution of its own, for the conformance suite's default-configuration cases |
@@ -672,7 +672,7 @@ The [Live tests (AWS) workflow](../../../.github/workflows/e2e-aws.yml) has a La
 
 | Stack | What |
 | --- | --- |
-| `sharedid-e2e-edge` | `edge-template.yaml`, `origin-request`, with the e2e settings (no pixel caching, `reflect` with Prebid.js's Unified ID (`pbjs-unifiedid`, `pbjs-unifiedid_cst`) and `_ga`, `clickid`), on `/_sid` |
+| `sharedid-e2e-edge` | `edge-template.yaml`, `origin-request`, with the e2e settings (no pixel caching, `reflect` with Prebid.js's Unified ID (`pbjs-unifiedid`, `pbjs-unifiedid_cst`), LiveIntent's `_lc2_fpi` and `_lc2_fpi_meta`, Lotame's `_cc_id` and `_ga`, `clickid`), on `/_sid` |
 | `sharedid-e2e-edge-platform` | `origin-request`, `SID_MODULES=ip,geo,ua,bot` and an allowed origin, on `/_sid-platform` |
 | `sharedid-e2e-edge-viewer` | `viewer-request`, `SID_MODULES=ip,ua,bot` and an allowed origin, on `/_sid-viewer`, with GDPR applying without a location (the default) |
 | `sharedid-e2e-edge-site` | [`live/edge-site.yaml`](live/edge-site.yaml): the test page in a private S3 bucket, behind a distribution with the three behaviours, [as for an existing distribution](#add-it-to-an-existing-distribution) |

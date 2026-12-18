@@ -1,5 +1,5 @@
 # The browser tests' settings for the container example (packages/adapters/node/examples/docker-compose.yml), as on
-# e2e.sharedid.dev: no pixel caching, reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash) and _ga, and clickid. CI (ci.yml, the container-e2e job) runs
+# e2e.sharedid.dev: no pixel caching, reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash), LiveIntent's _lc2_fpi, Lotame's _cc_id and _ga, and clickid. CI (ci.yml, the container-e2e job) runs
 #
 #   docker compose -f packages/adapters/node/examples/docker-compose.yml -f e2e/container/compose.e2e.yml up -d --wait
 #
@@ -10,4 +10,4 @@ services:
     environment:
       SID_SYNC_CACHE_SECONDS: "0"
       SID_MODULES: reflect,clickid
-      SID_MODULE_CONFIG: '{"reflect":{"cookies":[{"name":"pbjs-unifiedid","maxAgeDays":365,"domain":"host-only","httpOnly":false,"restore":true},{"name":"pbjs-unifiedid_cst","maxAgeDays":365,"domain":"host-only","httpOnly":false,"restore":true},{"name":"_lc2_fpi","maxAgeDays":400,"httpOnly":false,"restore":true,"prefer":"backup"},{"name":"_lc2_fpi_meta","maxAgeDays":400,"httpOnly":false,"restore":true},{"name":"_ga","maxAgeDays":400,"restore":true}]}}'
+      SID_MODULE_CONFIG: '{"reflect":{"cookies":[{"name":"pbjs-unifiedid","maxAgeDays":365,"domain":"host-only","httpOnly":false,"restore":true},{"name":"pbjs-unifiedid_cst","maxAgeDays":365,"domain":"host-only","httpOnly":false,"restore":true},{"name":"_lc2_fpi","maxAgeDays":400,"httpOnly":false,"restore":true,"prefer":"backup"},{"name":"_lc2_fpi_meta","maxAgeDays":400,"httpOnly":false,"restore":true},{"name":"_cc_id","maxAgeDays":270,"httpOnly":false,"restore":true},{"name":"_ga","maxAgeDays":400,"restore":true}]}}'

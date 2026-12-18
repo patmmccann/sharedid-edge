@@ -629,12 +629,19 @@ test('a deleted _lc2_fpi comes back from the keeper: LiveConnect mints a new one
 // (page.route): nothing goes to Lotame. The module writes the profile ID _cc_id (9 months) from page script on the root
 // domain (sharedid.test here), and asks again when panoramaId_expiry has passed, sending _cc_id as fp. It would write
 // panoramaId and panoramaId_expiry as cookies too, but Lotame discloses them as local storage only, so the bundle's
-// storageControl blocks those cookie writes and they're kept in local storage. reflect sets _cc_id again from the server for 270 days, with restore. Local only:
-// the live deployments don't reflect _cc_id.
+// storageControl blocks those cookie writes and they're kept in local storage. reflect sets _cc_id again from the server for 270 days, with restore.
+// On the live deployments (https), the page asks Lotame's real ID hosts instead, and the tests further down check what
+// the worker does with the profile ID Lotame gives, if it gives one.
 const LOTAME = /^(?:_cc_id|panoramaId(?:_expiry)?)$/;
 const LOTAME_PROFILE = 'e2e-lotame-profile-0001';
 const LOTAME_PANORAMA_ID = 'e2e-lotame-panorama-id';
 const LOTAME_ON = '/?lotame=on';
+/**
+ * Whether Lotame's real ID hosts answer the page: on the live deployments (https). Locally, and in CI's container run
+ * (plain http on sharedid.test), the stub does.
+ */
+const REAL_LOTAME = LIVE && new URL(String(process.env['E2E_BASE_URL'])).protocol === 'https:';
+const STUBBED_LOTAME = 'Lotame\'s ID hosts answer from a stub, locally and in the container run; live, they\'re Lotame\'s own';
 
 /** Answers Lotame's ID hosts with a fixed profile and Panorama ID, valid for a week; returns the `fp` each request sent. */
 async function stubLotame(page: Page): Promise<(string | null)[]> {
@@ -671,7 +678,7 @@ for (const serverSet of [true, false]) {
   test(serverSet
     ? 'Lotame\'s _cc_id is server-set for 270 days, and with storage.serverSet a refresh with the same profile doesn\'t write it from page script'
     : 'without storage.serverSet, Lotame\'s refresh writes the unchanged _cc_id from page script again', async ({ page, context }) => {
-    test.skip(LIVE, 'local only: the live deployments don\'t reflect _cc_id');
+    test.skip(REAL_LOTAME, STUBBED_LOTAME);
     const path = serverSet ? LOTAME_ON : `${LOTAME_ON}&lotameServerSet=off`;
     const sent = await stubLotame(page);
     await recordCookieWrites(page, LOTAME);
@@ -706,7 +713,7 @@ for (const serverSet of [true, false]) {
 }
 
 test('a deleted _cc_id comes back from the keeper on the pixel call, with no page-script write', async ({ page, context }) => {
-  test.skip(LIVE, 'local only: the live deployments don\'t reflect _cc_id');
+  test.skip(REAL_LOTAME, STUBBED_LOTAME);
   await stubLotame(page);
   await recordCookieWrites(page, LOTAME);
   await visitWithUnifiedId(page, LOTAME_ON);
@@ -720,6 +727,63 @@ test('a deleted _cc_id comes back from the keeper on the pixel call, with no pag
   const restored = await lotameCookie(context);
   expect(restored?.value).toBe(LOTAME_PROFILE);
   expect(restored?.days).toBeGreaterThan(268);
+});
+
+// Against Lotame's real ID hosts (the live deployments), outside GDPR: Lotame refuses the page's test TC string
+// (errors 111-113, no_consent: TCF), so where GDPR applies it gives no profile ID. Lotame may also not answer, or
+// answer without a profile ID, from CI's addresses: then the test is skipped, with Lotame's answer as the reason. What
+// it checks is the worker's part: the profile ID Lotame gave is server-set for 270 days, and a deleted one comes back.
+const LOTAME_OUTSIDE_GDPR = '/?lotame=on&consent=notApplicable';
+const LOTAME_ID_HOSTS = /^https:\/\/(?:id\.crwdcntrl\.net|c\.ltmsphrcl\.net)\/id(?:[?]|$)/;
+
+/**
+ * Lotame's answer to the page's next request to its ID hosts: the profile ID, or why there's none (no answer in 15
+ * seconds, or an answer without one).
+ */
+function lotameAnswer(page: Page): Promise<{ profile: string } | { none: string }> {
+  return page.waitForResponse(response => LOTAME_ID_HOSTS.test(response.url()), { timeout: 15_000 }).then(async response => {
+    const body = await response.text().catch(() => '');
+    let profile: unknown;
+    try {
+      profile = (JSON.parse(body) as { profile_id?: unknown }).profile_id;
+    } catch {
+      profile = undefined;
+    }
+    return typeof profile === 'string' && profile !== '' ? { profile } : { none: `Lotame answered ${String(response.status())} without a profile ID: ${body.slice(0, 200)}` };
+  }, () => ({ none: 'Lotame didn\'t answer within 15 seconds' }));
+}
+
+/** The profile ID in Lotame's answer; skips the test, giving Lotame's answer as the reason, when there's none. */
+function profileOrSkip(answer: { profile: string } | { none: string }): string {
+  if ('none' in answer) {
+    test.info().annotations.push({ type: 'lotame', description: answer.none });
+    test.skip(true, `no profile ID from Lotame's real ID hosts: ${answer.none}`);
+    return '';
+  }
+  return answer.profile;
+}
+
+test('with Lotame\'s real ID hosts, the _cc_id from Lotame\'s answer is server-set for 270 days, and a deleted one comes back with the same ID', async ({ page, context }) => {
+  test.skip(!REAL_LOTAME, 'against Lotame\'s real ID hosts, on the live deployments only; locally the stub answers');
+  const answer = lotameAnswer(page);
+  await visitWithUnifiedId(page, LOTAME_OUTSIDE_GDPR);
+  const profile = profileOrSkip(await answer);
+  // The module writes it from page script, on the root domain, once Lotame has answered.
+  await expect.poll(async () => (await lotameCookie(context))?.value, { timeout: 10_000 }).toBe(profile);
+  // Next page view: the pixel call carries _cc_id and the worker sets it for 270 days.
+  let response = await visit(page, LOTAME_OUTSIDE_GDPR);
+  expect((await response.headerValues('set-cookie')).some(line => line.startsWith(`_cc_id=${profile};`))).toBe(true);
+  let kept = await lotameCookie(context);
+  expect(kept?.value).toBe(profile);
+  expect(kept?.days).toBeGreaterThan(268);
+  expect((await context.cookies()).filter(c => c.name === '_cc_id')).toHaveLength(1);
+  // Safari's cap on a script-set _cc_id, or a cleaner that leaves the HttpOnly keeper.
+  await context.clearCookies({ name: '_cc_id' });
+  response = await visit(page, LOTAME_OUTSIDE_GDPR);
+  expect((await response.headerValues('set-cookie')).some(line => line.startsWith(`_cc_id=${profile};`))).toBe(true);
+  kept = await lotameCookie(context);
+  expect(kept?.value).toBe(profile);
+  expect(kept?.days).toBeGreaterThan(268);
 });
 
 // The clickid module: a landing page's click ID, from Prebid.js's pixel call's Referer, kept in a server-set cookie.
@@ -1072,6 +1136,31 @@ test('the results panel shows LiveIntent _lc2_fpi kept by reflect outside GDPR, 
   await expect(row).toContainText('with the same ID');
   expect((await sid.requests()).map(r => new URL(r.path, 'http://x').pathname)).toEqual([`${SID}/sync`]);
   expect((await liveIntentCookie(context))?.value).toBe(original);
+});
+
+test('the results panel offers ?lotame=on, then shows Lotame\'s _cc_id kept by reflect, back with the same ID after "Delete _cc_id and reload"', async ({ page, context, sid }) => {
+  if (!REAL_LOTAME) await stubLotame(page);
+  const row = page.locator('[data-check="lotame"]');
+  await visit(page, '/?consent=notApplicable');
+  await expect(row).toHaveAttribute('data-status', 'info');
+  await expect(row).toContainText('?lotame=on');
+  const answer = REAL_LOTAME ? lotameAnswer(page) : Promise.resolve({ profile: LOTAME_PROFILE });
+  await reloadWith(page, () => row.locator('#sid-lotame-on').click());
+  expect(new URL(page.url()).searchParams.get('lotame')).toBe('on');
+  const profile = profileOrSkip(await answer);
+  await expect.poll(async () => (await lotameCookie(context))?.value, { timeout: 10_000 }).toBe(profile);
+  // The next page view's pixel call carries it, and the worker sets it for 270 days.
+  await visitWithUnifiedId(page, LOTAME_OUTSIDE_GDPR);
+  // pass where the Cookie Store API shows the expiry (https), info where it can't (the local http page).
+  await expect(row).toHaveAttribute('data-status', /^(pass|info)$/);
+  await expect(row).toContainText(profile);
+  sid.reset();
+  await reloadWith(page, () => row.locator('#sid-lotame-delete').click());
+  await expect(row).toHaveAttribute('data-status', 'pass');
+  await expect(row).toContainText('with the same ID');
+  expect(new URL(page.url()).searchParams.get('lotameWas')).toBe(profile);
+  expect((await sid.requests()).map(r => new URL(r.path, 'http://x').pathname)).toEqual([`${SID}/sync`]);
+  expect((await lotameCookie(context))?.value).toBe(profile);
 });
 
 test('the results panel links to a landing page with a gclid, and shows it kept in _sid_gclid', async ({ page, context, sid }) => {
