@@ -40,12 +40,14 @@
           // Prebid.js's Unified ID module, as a publisher configures it, but fetching its ID from tdid.json beside the
           // page (a fixed test TDID) instead of The Trade Desk: no partner ID, no third-party call. The User ID module
           // writes it from page script, to pbjs-unifiedid (and pbjs-unifiedid_cst, its consent hash), for 30 days;
-          // SharedID Edge's reflect module sets both again from the server, for a year. ?unifiedIdRefresh=<seconds> adds
-          // refreshInSeconds (and pbjs-unifiedid_last); ?unifiedId=off leaves the module out.
+          // SharedID Edge's reflect module sets both again from the server, for a year. storage.serverSet (Prebid.js
+          // 11.60.0 and later) says a server renews pbjs-unifiedid, so when the User ID module fetches the same ID again
+          // it writes only the bookkeeping (pbjs-unifiedid_cst, _last), not pbjs-unifiedid. ?unifiedIdRefresh=<seconds>
+          // adds refreshInSeconds (and pbjs-unifiedid_last); ?unifiedId=off leaves the module out.
           name: 'unifiedId',
           params: { url: location.pathname.replace(/[^/]*$/, '') + 'tdid.json' },
           storage: Object.assign(
-            { type: 'cookie', name: 'pbjs-unifiedid', expires: 30 },
+            { type: 'cookie', name: 'pbjs-unifiedid', expires: 30, serverSet: true },
             new URLSearchParams(location.search).has('unifiedIdRefresh') ? { refreshInSeconds: Number(new URLSearchParams(location.search).get('unifiedIdRefresh')) } : {}
           )
         }]).concat(!liveIntent ? [] : [{
