@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test as base, type BrowserContext, type Page, type Request, type Response } from '@playwright/test';
+import { expect, test as base, type BrowserContext, type Cookie, type Page, type Request, type Response } from '@playwright/test';
 import { cookieWrites, recordCookieWrites } from './cookie-writes.js';
 // The encrypted-ip module's test receiver, written independently of the module's own HPKE code.
 import { open as openHpke, privateKey as privateKeyFromRaw } from '../../packages/modules/encrypted-ip/test/receiver.js';
@@ -662,8 +662,16 @@ async function stubLotame(page: Page): Promise<(string | null)[]> {
   return sent;
 }
 
+// Lotame's own ID hosts set a third-party _cc_id on their domains, which browsers that allow third-party cookies keep.
+const LOTAME_COOKIE_DOMAINS = /(^|\.)(crwdcntrl\.net|ltmsphrcl\.net)$/;
+
+/** The page's _cc_id cookies: every _cc_id except the ones on Lotame's own ID hosts. */
+async function siteLotameCookies(context: BrowserContext): Promise<Cookie[]> {
+  return (await context.cookies()).filter(c => c.name === '_cc_id' && !LOTAME_COOKIE_DOMAINS.test(c.domain.replace(/^\./, '')));
+}
+
 async function lotameCookie(context: BrowserContext): Promise<{ value: string; domain: string; days: number } | undefined> {
-  const found = (await context.cookies()).find(c => c.name === '_cc_id');
+  const found = (await siteLotameCookies(context))[0];
   return found === undefined ? undefined : { value: found.value, domain: found.domain, days: (found.expires - Date.now() / 1000) / DAY };
 }
 
@@ -711,7 +719,7 @@ for (const serverSet of [true, false]) {
       expect(await lotameWrites(page)).toEqual(['_cc_id']);
     }
     expect((await lotameCookie(context))?.value).toBe(LOTAME_PROFILE);
-    const exact = (await context.cookies()).filter(c => c.name === '_cc_id');
+    const exact = await siteLotameCookies(context);
     expect(exact).toHaveLength(1);
   });
 }
@@ -780,9 +788,10 @@ test('with Lotame\'s real ID hosts, the _cc_id from Lotame\'s answer is server-s
   let kept = await lotameCookie(context);
   expect(kept?.value).toBe(profile);
   expect(kept?.days).toBeGreaterThan(268);
-  expect((await context.cookies()).filter(c => c.name === '_cc_id')).toHaveLength(1);
-  // Safari's cap on a script-set _cc_id, or a cleaner that leaves the HttpOnly keeper.
-  await context.clearCookies({ name: '_cc_id' });
+  expect(await siteLotameCookies(context)).toHaveLength(1);
+  // Safari's cap on a script-set _cc_id, or a cleaner that leaves the HttpOnly keeper. Lotame's own third-party
+  // _cc_id stays, as it would for a visitor.
+  await context.clearCookies({ name: '_cc_id', ...(kept === undefined ? {} : { domain: kept.domain }) });
   response = await visit(page, LOTAME_OUTSIDE_GDPR);
   expect((await response.headerValues('set-cookie')).some(line => line.startsWith(`_cc_id=${profile};`))).toBe(true);
   kept = await lotameCookie(context);
