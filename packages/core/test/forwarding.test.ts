@@ -111,7 +111,35 @@ describe('forwarding paths', () => {
     expect(() => build({ SID_MODULES: 'relay', SID_BASE_PATH: '/', SID_MODULE_CONFIG: JSON.stringify({ relay: { path: '/sync' } }) })).toThrow(ConfigError);
     expect(() => build({ SID_MODULES: 'relay', SID_BASE_PATH: '/', SID_MODULE_CONFIG: JSON.stringify({ relay: { path: '/metrics' } }) })).not.toThrow();
     expect(() => build({ SID_MODULES: 'relay,other', SID_MODULE_CONFIG: JSON.stringify({ relay: { path: '/m' }, other: { path: '/m/x' } }) }, [module, other])).toThrow(ConfigError);
-    expect(() => build({ SID_MODULES: 'relay', SID_MODULE_CONFIG: JSON.stringify({ relay: { path: '/metrics/' } }) })).toThrow(ConfigError);
+    expect(() => build({ SID_MODULES: 'relay', SID_MODULE_CONFIG: JSON.stringify({ relay: { path: '/metrics/.../a.b' } }) })).not.toThrow();
+  });
+
+  it('treats a module whose path isn\'t a valid prefix as having invalid settings: it owns no path, reports error, and every other route works', async () => {
+    for (const path of ['/m/../x', '/./m', '/m/..', '/m/', 'm', '/m x']) {
+      const { sent, send } = upstream();
+      const fixed = (name: string, prefixes: string[]): EdgeModule => defineModule({
+        name,
+        run: () => ({ ortb2: { site: { ext: { [name]: true } } } }),
+        forwarding: { hosts: ['a.upstream.example'], paths: () => prefixes, serve: relay }
+      });
+      const serve = createHandler({
+        config: resolveConfig({ SID_COOKIE_DOMAIN: 'example.com', SID_MODULES: 'bad,good' }),
+        modules: [fixed('bad', ['/other', path]), fixed('good', ['/good'])],
+        forwardFetch: send,
+        mintId: () => 'c29cb2ae-769d-42f6-891a-f53cadee823d'
+      });
+      for (const owned of ['/other/collect', '/m/collect', '/x/collect', '/m']) expect((await serve(get(owned))).status, `${path} ${owned}`).toBe(404);
+      expect(sent, path).toHaveLength(0);
+      expect((await serve(get('/good/collect'))).status, path).toBe(200);
+      expect(sent, path).toHaveLength(1);
+      expect((await serve(get('/_sid/sync'))).status, path).toBe(200);
+      const v1 = await serve(get('/_sid/v1'));
+      expect(v1.status, path).toBe(200);
+      const payload = await v1.json() as PayloadV1;
+      expect(payload.ext.modules['bad']?.status, path).toBe('error');
+      expect(payload.ext.modules['good']?.status, path).toBe('ok');
+      expect(payload.ortb2?.['site'], path).toEqual({ ext: { good: true } });
+    }
   });
 
   it('refuses a forwarding module on an adapter that can\'t forward', () => {

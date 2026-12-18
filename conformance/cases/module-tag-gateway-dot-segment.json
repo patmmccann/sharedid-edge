@@ -1,0 +1,18 @@
+{
+  "$schema": "../case-file.schema.json",
+  "description": "A tag-gateway path containing a dot segment is invalid: URLs normalize it away, so the module owns no path and reports error on /v1.",
+  "build": ["vendor-modules"],
+  "config": { "SID_MODULES": "tag-gateway", "SID_MODULE_CONFIG": "{\"tag-gateway\":{\"tags\":[{\"id\":\"G-12345\",\"path\":\"/metrics/../other\"}]}}" },
+  "cases": [
+    {
+      "name": "owns no path",
+      "request": {"path":"/other/g/collect"},
+      "expect": {"status":404,"noCookies":true}
+    },
+    {
+      "name": "reports error on /v1",
+      "request": {"path":"/_sid/v1"},
+      "expect": {"status":200,"jsonIncludes":{"ext":{"modules":{"tag-gateway":{"status":"error"}}}}}
+    }
+  ]
+}

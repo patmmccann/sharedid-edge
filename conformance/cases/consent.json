@@ -47,6 +47,11 @@
       "expect": { "status": 200, "headers": { "x-sharedid-status": "denied: tcf: invalid TC string" }, "noCookies": true }
     },
     {
+      "name": "rejects characters after TC string padding",
+      "request": { "path": "/_sid/sync?id=pubcid%253Ac29cb2ae-769d-42f6-891a-f53cadee823d&gdpr=1&gdpr_consent=CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.eAAAAAAAAA%3Dgarbage" },
+      "expect": { "status": 200, "headers": { "x-sharedid-status": "denied: tcf: invalid TC string" }, "noCookies": true }
+    },
+    {
       "name": "sets nothing when GDPR applies and there is no TC string",
       "request": { "path": "/_sid/sync?id=pubcid%253Ac29cb2ae-769d-42f6-891a-f53cadee823d&gdpr=1" },
       "expect": { "status": 200, "headers": { "x-sharedid-status": "denied: tcf: GDPR applies and there is no TC string" }, "noCookies": true }

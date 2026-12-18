@@ -115,12 +115,22 @@ export function toWebRequest(req: IncomingMessage, origin: string): Request {
   }
   const method = req.method ?? 'GET';
   const hasBody = method !== 'GET' && method !== 'HEAD';
-  return new Request(new URL(req.url ?? '/', origin), {
+  const target = req.url ?? '/';
+  // Appended to the configured origin, never resolved against it: an origin-form target starting with // is still a
+  // path, an absolute-form target (used by proxies) gives only its path and query, and anything else (the asterisk-form
+  // `OPTIONS *`) is a path segment.
+  const path = target.startsWith('/') ? target : URL.canParse(target) ? absolutePath(new URL(target)) : `/${target}`;
+  return new Request(new URL(new URL(origin).origin + path), {
     method,
     headers,
     ...(hasBody ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: 'half' } : {})
   });
 }
+/** An absolute-form request target's path and query. */
+function absolutePath(url: URL): string {
+  return url.pathname + url.search;
+}
+
 /** `trust` is the trusted proxy's headers, or undefined when the proxy isn't trusted. */
 function platformInfo(req: IncomingMessage, headers: Headers, trust: TrustedHeaders | undefined): PlatformInfo {
   if (trust === undefined) return req.socket.remoteAddress === undefined ? {} : { clientIp: req.socket.remoteAddress };

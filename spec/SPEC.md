@@ -70,7 +70,7 @@ An endpoint can sit behind a CDN it doesn't run: an upstream operator's endpoint
 
 ## Routes
 
-All routes are under `SID_BASE_PATH`; a trailing slash is accepted. Any other path MUST get `404`, unless a [forwarding module](#forwarding-modules) in `SID_MODULES` owns it. Methods other than `GET` and `HEAD` (and `OPTIONS` on `/v1`) MUST get `405` with an `Allow` header. `/sync` and `/v1` have [request limits](#request-limits) and may be [rate limited](#rate-limiting).
+All routes are under `SID_BASE_PATH`; a trailing slash is accepted. A segment equal to `.` or `..` is invalid configuration because URLs normalize it away. Any other path MUST get `404`, unless a [forwarding module](#forwarding-modules) in `SID_MODULES` owns it. Methods other than `GET` and `HEAD` (and `OPTIONS` on `/v1`) MUST get `405` with an `Allow` header. `/sync` and `/v1` have [request limits](#request-limits) and may be [rate limited](#rate-limiting).
 
 | Route | Response |
 | --- | --- |
@@ -344,7 +344,7 @@ A module MAY **forward**: own paths on the site and answer the requests under th
 
 **Off by default.** A forwarding module owns paths only when it's listed in `SID_MODULES` and its settings name them. An implementation, or a platform adapter, that can't send requests to another host MUST treat a forwarding module in `SID_MODULES` as invalid configuration (every request gets a 5xx), never ignore it.
 
-**Paths.** A prefix is `/` and one or more segments of `A-Z a-z 0-9 . _ ~ -` joined by `/`, at most 100 characters, with no trailing slash. A request is under a prefix when its path is the prefix or starts with the prefix and `/`. A prefix MUST NOT overlap (be equal to, or a parent or child of) `SID_BASE_PATH` (with the root base path, any of core's routes) or another forwarding module's prefix: that's invalid configuration. A module whose settings are invalid owns no path (its requests get `404`) and its `/v1` report is `error`. With [several sites](#several-sites), each site's settings give its own paths.
+**Paths.** A prefix is `/` and one or more segments of `A-Z a-z 0-9 . _ ~ -` joined by `/`, at most 100 characters, with no trailing slash or segment equal to `.` or `..` (which URLs normalize away); a module that names anything else as a prefix has invalid settings. A request is under a prefix when its path is the prefix or starts with the prefix and `/`. A prefix MUST NOT overlap (be equal to, or a parent or child of) `SID_BASE_PATH` (with the root base path, any of core's routes) or another forwarding module's prefix: that's invalid configuration. A module whose settings are invalid owns no path (its requests get `404`) and its `/v1` report is `error`. With [several sites](#several-sites), each site's settings give its own paths.
 
 **Requests.** On a forwarding module's path, after [trusted upstream](#trusted-upstream)'s check and the choice of the site's settings:
 

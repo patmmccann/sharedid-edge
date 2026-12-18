@@ -56,7 +56,8 @@ function plainText(status: number, message: string): AzureHttpResponseInit {
 /** The request as a `Request`, without its body: no route reads one, so a large one is never read before its `405`. */
 function toRequest(request: AzureHttpRequest, publicOrigin: string | undefined): Request {
   const url = new URL(request.url);
-  return new Request(publicOrigin === undefined ? url : new URL(`${url.pathname}${url.search}`, publicOrigin), {
+  // Appended to the public origin rather than resolved against it, so a path starting with `//` can't change the host.
+  return new Request(publicOrigin === undefined ? url : new URL(`${new URL(publicOrigin).origin}${url.pathname}${url.search}`), {
     method: request.method.toUpperCase(),
     headers: request.headers
   });

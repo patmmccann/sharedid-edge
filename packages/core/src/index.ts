@@ -18,6 +18,7 @@ export {
 export {
   ConfigError,
   DEFAULT_CONFIG,
+  hasDotSegment,
   MAX_COOKIE_AGE_DAYS,
   resolveConfig,
   type ResolveConfigOptions,

@@ -109,7 +109,10 @@ function toRequest(request: CloudFrontRequest, distributionDomainName: string | 
   }
   const host = nonEmpty(values(request.headers, 'host')[0]) ?? nonEmpty(distributionDomainName) ?? 'localhost';
   const scheme = values(request.headers, 'cloudfront-forwarded-proto')[0]?.toLowerCase() === 'http' ? 'http' : 'https';
-  const url = new URL(`${request.uri}${request.querystring === '' ? '' : `?${request.querystring}`}`, publicOrigin ?? `${scheme}://${host}`);
+  // Appended to the origin rather than resolved against it, so a URI starting with `//` can't change the host.
+  const origin = new URL(publicOrigin ?? `${scheme}://${host}`).origin;
+  const path = request.uri.startsWith('/') ? request.uri : `/${request.uri}`;
+  const url = new URL(`${origin}${path}${request.querystring === '' ? '' : `?${request.querystring}`}`);
   // Without the body: no route reads one (and the association doesn't include it), so nothing is decoded before a 405.
   return new Request(url, { method: request.method.toUpperCase(), headers });
 }
