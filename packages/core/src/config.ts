@@ -126,6 +126,11 @@ const BASE_PATH = /^\/[A-Za-z0-9._~\-/]*$/;
 
 type Env = Readonly<Record<string, unknown>>;
 
+/** Whether a path has a `.` or `..` segment, which URL parsing normalizes away, so a request can never carry it. */
+export function hasDotSegment(path: string): boolean {
+  return path.split('/').some(segment => segment === '.' || segment === '..');
+}
+
 /** A setting's value, trimmed; undefined when it's unset or blank. Throws a `ConfigError` when it isn't a string. */
 export function str(env: Env, key: string): string | undefined {
   const value = env[key];
@@ -188,7 +193,7 @@ export interface ResolveConfigOptions {
  */
 export function resolveConfig(env: Env, options: ResolveConfigOptions = {}): SharedIdEdgeConfig {
   const basePath = str(env, 'SID_BASE_PATH') ?? DEFAULT_CONFIG.basePath;
-  if (!BASE_PATH.test(basePath) || basePath.includes('//') || basePath.split('/').some(segment => segment === '.' || segment === '..')) {
+  if (!BASE_PATH.test(basePath) || basePath.includes('//') || hasDotSegment(basePath)) {
     throw new ConfigError(`SID_BASE_PATH must be a path like /_sid, not "${basePath}"`);
   }
 

@@ -2,7 +2,7 @@
 // names (Google's tag gateway, say). This is the only code in core that sends anything to another host, and it does so
 // only through `forward` below, which refuses hosts the module didn't declare and requests the privacy rules rule out.
 // Spec: "Forwarding modules" in spec/SPEC.md.
-import { ConfigError, type SharedIdEdgeConfig } from './config.js';
+import { ConfigError, hasDotSegment, type SharedIdEdgeConfig } from './config.js';
 import type { ConsentContext, ConsentSignal } from './consent.js';
 import type { EdgeModule, ModuleContext } from './modules.js';
 
@@ -136,33 +136,51 @@ function overlaps(a: string, b: string): boolean {
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 }
 
+/** The forwarding modules' owned paths for one configuration, and the forwarding modules whose settings are invalid. */
+export interface OwnedPaths {
+  readonly paths: OwnedPath[];
+  /** Modules whose `paths` threw or gave a path that isn't one (`PATH_PATTERN`, at most 100 characters, no dot segment). */
+  readonly invalid: readonly string[];
+}
+
+/** Whether a forwarding module's prefix is a path it can own. */
+function validPrefix(prefix: unknown): prefix is string {
+  return typeof prefix === 'string' && PATH_PATTERN.test(prefix) && prefix.length <= 100 && !hasDotSegment(prefix);
+}
+
 /**
  * The paths the forwarding modules in `config.modules` own, checked against `reserved` (the base path, or core's routes
- * with the root base path) and each other. A module whose `paths` throws (invalid settings) owns none.
+ * with the root base path) and each other. A module whose settings are invalid (`paths` throws, or gives a prefix that
+ * isn't a valid path) owns none and is listed in `invalid`; the other modules keep theirs.
  *
  * @throws ConfigError when a forwarding module is listed and the adapter can't forward (`canForward` false), or a path
- *   is invalid or overlaps another.
+ *   overlaps another.
  */
-export function ownedPaths(modules: readonly EdgeModule[], config: SharedIdEdgeConfig, reserved: readonly string[], canForward: boolean): OwnedPath[] {
+export function ownedPaths(modules: readonly EdgeModule[], config: SharedIdEdgeConfig, reserved: readonly string[], canForward: boolean): OwnedPaths {
   const owned: OwnedPath[] = [];
+  const invalid: string[] = [];
   for (const module of modules) {
     const { forwarding } = module;
     if (forwarding === undefined) continue;
     if (!canForward) throw new ConfigError(`SID_MODULES lists ${module.name}, which forwards requests to another host; this platform's adapter can't`);
-    let prefixes: readonly string[];
+    let prefixes: readonly string[] | undefined;
     try {
-      prefixes = forwarding.paths(config.moduleConfig[module.name] ?? {});
+      const given: readonly unknown[] = forwarding.paths(config.moduleConfig[module.name] ?? {});
+      if (given.every(validPrefix)) prefixes = given;
     } catch {
+      // Invalid settings, as below.
+    }
+    if (prefixes === undefined) {
+      invalid.push(module.name);
       continue;
     }
     for (const prefix of prefixes) {
-      if (!PATH_PATTERN.test(prefix) || prefix.length > 100 || prefix.split('/').some(segment => segment === '.' || segment === '..')) throw new ConfigError(`${module.name}: "${prefix}" isn't a path like /metrics`);
       const taken = [...reserved, ...owned.map(path => path.prefix)].find(other => overlaps(other, prefix));
       if (taken !== undefined) throw new ConfigError(`${module.name}: the path ${prefix} overlaps ${taken}`);
       owned.push({ prefix, module: { ...module, forwarding } });
     }
   }
-  return owned;
+  return { paths: owned, invalid };
 }
 
 /**
@@ -173,7 +191,7 @@ export function ownedPaths(modules: readonly EdgeModule[], config: SharedIdEdgeC
 export function forwardingPaths(config: SharedIdEdgeConfig, modules: Iterable<EdgeModule>): string[] {
   const listed = [...modules].filter(module => config.modules.includes(module.name));
   try {
-    return ownedPaths(listed, config, [], true).map(path => path.prefix);
+    return ownedPaths(listed, config, [], true).paths.map(path => path.prefix);
   } catch {
     return [];
   }
