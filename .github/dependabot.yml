@@ -39,6 +39,19 @@ updates:
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
 
+  # Fastly's JavaScript SDK (@fastly/js-compute, pinned exactly) and its lockfile: a separate install outside the
+  # workspace that scripts/wasm.mjs uses to compile the Fastly Compute package. The conformance-fastly CI jobs build
+  # the package with the proposed toolchain and run the suite in Viceroy, which verifies an update. Dependabot updates
+  # the lockfile without running install scripts, so the SDK's Wasmtime download doesn't run. The Viceroy binary is
+  # pinned in ci.yml, outside Dependabot: see "Updating the toolchain" in packages/adapters/fastly/README.md.
+  - package-ecosystem: npm
+    directory: /packages/adapters/fastly/toolchain
+    schedule:
+      interval: monthly
+    groups:
+      fastly-toolchain:
+        patterns: ['*']
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
