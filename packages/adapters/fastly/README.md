@@ -22,6 +22,7 @@ This is the full guide. The other platforms are listed under [Pick your platform
 - [Reusable sandboxes (experimental)](#reusable-sandboxes-experimental)
 - [Using it in code](#using-it-in-code)
 - [Testing without a Fastly account](#testing-without-a-fastly-account)
+- [Updating the toolchain](#updating-the-toolchain)
 - [What isn't confirmed](#what-isnt-confirmed)
 - [Troubleshooting](#troubleshooting)
 - [Fastly documentation](#fastly-documentation)
@@ -63,7 +64,7 @@ npm run bundle -w @sharedid-edge/fastly    # writes packages/adapters/fastly/dep
 npm run wasm -w @sharedid-edge/fastly      # compiles it to packages/adapters/fastly/deploy/main.wasm
 ```
 
-`deploy/main.js` is one minified ES module whose only imports are Fastly's own modules (`fastly:backend`, `fastly:config-store`, `fastly:secret-store`); CI fails it over the project's 32 KB gzipped budget. `npm run wasm` compiles it with Fastly's JavaScript SDK, [`@fastly/js-compute`](https://www.npmjs.com/package/@fastly/js-compute), pinned to an exact version (4.4.2) in `toolchain/package.json` with its lockfile. The SDK is a separate install of about 500 MB (Wizer and weval), kept out of the repository's workspace so `npm ci` doesn't fetch it for everyone: the first `npm run wasm` installs it into `toolchain/node_modules` (`npm ci`), and again whenever the pinned version changes. Compiling takes 5 to 40 seconds. The SDK pre-initializes the code ("Wizening") and compiles it ahead of time (weval), so the package is mostly the JavaScript engine (SpiderMonkey, in Fastly's StarlingMonkey runtime):
+`deploy/main.js` is one minified ES module whose only imports are Fastly's own modules (`fastly:backend`, `fastly:config-store`, `fastly:secret-store`); CI fails it over the project's 32 KB gzipped budget. `npm run wasm` compiles it with Fastly's JavaScript SDK, [`@fastly/js-compute`](https://www.npmjs.com/package/@fastly/js-compute), pinned to an exact version (4.4.2) in `toolchain/package.json` with its lockfile. The SDK is a separate install of about 500 MB (Wizer and weval), kept out of the repository's workspace so `npm ci` doesn't fetch it for everyone: the first `npm run wasm` installs it into `toolchain/node_modules` (`npm ci`), and again whenever `toolchain/package-lock.json` changes ([Updating the toolchain](#updating-the-toolchain)). Compiling takes 5 to 40 seconds. The SDK pre-initializes the code ("Wizening") and compiles it ahead of time (weval), so the package is mostly the JavaScript engine (SpiderMonkey, in Fastly's StarlingMonkey runtime):
 
 | Build | Bundle (`main.js`, gzipped) | Package (`main.wasm`) |
 | --- | --- | --- |
@@ -334,6 +335,31 @@ Nothing here needs an account:
   `fastly compute serve` runs the same Viceroy. Every address without an entry is located in San Francisco.
 - `npm run conformance:fastly` (needs Viceroy: `viceroy` on the `PATH` or `VICEROY=/path/to/viceroy`): builds the three packages (default, Bowser, and with the vendor modules), then runs the whole conformance suite against them in Viceroy through `conformance/src/fastly-viceroy.ts`. Viceroy takes the client address from the connection and the location from its own table, as Fastly does, so the relay sends each case's request from the case's client IP and writes the case's location into Viceroy's `fastly.toml` for that address; the case's settings become the config and secret stores. The cases use documentation-range addresses (`192.0.2.77`, `2001:db8:1::77`, …), which must be local: CI does this on Linux with `sudo sysctl -w net.ipv4.ip_nonlocal_bind=1 net.ipv6.ip_nonlocal_bind=1` and `sudo ip route add local 192.0.2.0/24 dev lo` per range (see `.github/workflows/ci.yml`). Elsewhere, the case files that use them (the `ip`, `ec`, `dbip` and `maxmind` modules) fail with a message saying so; the rest pass on any OS. Then `conformance/src/fastly-checks.ts` checks what the shared cases can't: that `X-Forwarded-For` and `Fastly-Client-IP` from the visitor change neither the client IP nor the location (IPv4 and `::1`), that every `Set-Cookie` arrives as its own header, that every response carries `Cache-Control: no-store` or `private`, that a service without its config store answers 500, and that one visitor's request leaves nothing for the next (reading Viceroy's log for whether a sandbox answered both). `npm run conformance:fastly:reusable` does the same with the [reusable-sandbox](#reusable-sandboxes-experimental) packages. One field is reported missing rather than compared: `utcoffset` ([Platform information](#platform-information)). It isn't part of `npm run check`, which builds and size-checks the bundle only, since it needs the Viceroy binary and the SDK; it runs in its own CI job.
 - Against a real deployment: `node conformance/dist/run.js --base-url https://www.example.com` runs the default-configuration cases.
+
+## Updating the toolchain
+
+Two things are pinned for building and testing the package: Fastly's JavaScript SDK in `toolchain/`, and the Viceroy release CI runs it in. Each update is a pull request that the `conformance-fastly` CI jobs check: they compile the default, Bowser and vendor-module packages with the proposed SDK, with and without reusable sandboxes, and run the whole suite in the pinned Viceroy.
+
+**The SDK (Dependabot).** `toolchain/` is its own Dependabot npm directory (`.github/dependabot.yml`), checked monthly, with every update in one grouped pull request. Dependabot changes the exact version in `toolchain/package.json` and regenerates `toolchain/package-lock.json`; it doesn't run install scripts, so the SDK's Wasmtime download plays no part. Merge it when the conformance jobs pass. Then the next `npm run wasm` reinstalls the toolchain, since it does so whenever the lockfile changes. Read the SDK's [changelog](https://github.com/fastly/js-compute-runtime/blob/main/CHANGELOG.md) for changes to the APIs this package uses (`fastly:config-store`, `fastly:secret-store`, `fastly:backend`, `fastly:runtime`), and update the version and package sizes this README quotes.
+
+By hand, or for a security alert on a dependency of the SDK, which its version ranges allow but the lockfile hasn't picked up yet:
+
+```sh
+cd packages/adapters/fastly/toolchain
+npm install --save-exact --ignore-scripts @fastly/js-compute@<version>   # a new SDK version
+npm update --package-lock-only --ignore-scripts                         # or newer dependencies within the SDK's ranges
+```
+
+Then run `npm run conformance:fastly` and `npm run conformance:fastly:reusable`, or let CI run them. An alert that persists after that comes from a version the SDK or one of its dependencies pins exactly: it's fixed upstream, then picked up by the next update. Don't add npm `overrides`.
+
+**Viceroy (by hand).** CI downloads a Viceroy release binary and checks it against its SHA-256: `VICEROY_VERSION` and `VICEROY_SHA256` in the `conformance-fastly` job of `.github/workflows/ci.yml`. Dependabot can't update a binary pinned this way. To follow new releases, watch [fastly/Viceroy](https://github.com/fastly/Viceroy/releases) on GitHub (**Watch**, **Custom**, **Releases**). To move to a release, read its changelog, then take the SHA-256 of its `linux-amd64` archive from the release's asset digest:
+
+```sh
+gh api repos/fastly/Viceroy/releases/tags/v<version> \
+  --jq '.assets[] | select(.name | endswith("_linux-amd64.tar.gz")) | .digest'   # sha256:<hex>
+```
+
+Or download `viceroy_v<version>_linux-amd64.tar.gz` from the release page and run `sha256sum` on it. Set both values in `ci.yml` (the hex, without `sha256:`). The cache key includes the version, so the job downloads the new binary and fails if it doesn't match the SHA-256. The minimum Viceroy for the reusable build is in [How it's tested](#reusable-sandboxes-experimental); keep the comment on `VICEROY_VERSION` in `ci.yml` in line.
 
 ## What isn't confirmed
 
