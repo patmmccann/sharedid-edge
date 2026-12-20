@@ -74,9 +74,11 @@ const handler = createHandler({
     // User ID module reads on every page view (a missing one makes it fetch and write the ID again); and LiveIntent's
     // first-party ID, _lc2_fpi (and _lc2_fpi_meta), on the cookie domain, as LiveConnect writes them, the saved ID
     // winning over a new one LiveConnect mints when the cookie is gone; and Lotame's profile ID, _cc_id, on the cookie
-    // domain, where the Panorama ID module writes it (its root domain), as the reflect README's Lotame section says.
+    // domain, where the Panorama ID module writes it (its root domain), as the reflect README's Lotame section says;
+    // and Criteo's cto_bidid and cto_bundle, on the cookie domain where the Criteo ID module writes them, and Teads'
+    // host-only _tfpvi, as the reflect README's Criteo and Teads sections say.
     SID_MODULE_CONFIG: JSON.stringify({
-      reflect: { cookies: [{ name: 'pbjs-unifiedid', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: 'pbjs-unifiedid_cst', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: '_lc2_fpi', maxAgeDays: 400, httpOnly: false, restore: true, prefer: 'backup' }, { name: '_lc2_fpi_meta', maxAgeDays: 400, httpOnly: false, restore: true }, { name: '_cc_id', maxAgeDays: 270, httpOnly: false, restore: true }, { name: '_ga', maxAgeDays: 400, restore: true }] },
+      reflect: { cookies: [{ name: 'pbjs-unifiedid', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: 'pbjs-unifiedid_cst', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: '_lc2_fpi', maxAgeDays: 400, httpOnly: false, restore: true, prefer: 'backup' }, { name: '_lc2_fpi_meta', maxAgeDays: 400, httpOnly: false, restore: true }, { name: '_cc_id', maxAgeDays: 270, httpOnly: false, restore: true }, { name: 'cto_bidid', maxAgeDays: 390, httpOnly: false, restore: true }, { name: 'cto_bundle', maxAgeDays: 390, httpOnly: false, restore: true }, { name: '_tfpvi', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: '_ga', maxAgeDays: 400, restore: true }] },
       // ID5's test partner, and the cache cookie on the cookie domain.
       id5: { partner: 173, domain: 'sharedid.test' },
       // The cache cookie on the cookie domain; the partner token is in SID_MODULE_SECRETS, below.

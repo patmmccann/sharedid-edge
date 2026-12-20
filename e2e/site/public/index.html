@@ -21,6 +21,13 @@
     var liveIntentParam = new URLSearchParams(location.search).get('liveIntent');
     var consentParam = new URLSearchParams(location.search).get('consent');
     var liveIntent = liveIntentParam === 'on' || (liveIntentParam !== 'off' && (consentParam === 'notApplicable' || consentParam === 'none'));
+    // Criteo and Teads ID (?criteo= and ?teads=, on or serverSet): off unless asked for, since their ID hosts are fixed
+    // in the modules. Neither vendor discloses the cookie it stores (Criteo discloses cto_bundle, not cto_bidid; Teads
+    // discloses nothing), so the bundle's storageControl blocks those cookies by default; ?storageControl=off turns its
+    // enforcement off, as a publisher running these modules with storageControl would have to.
+    var criteo = new URLSearchParams(location.search).get('criteo');
+    var teads = new URLSearchParams(location.search).get('teads');
+    if (new URLSearchParams(location.search).get('storageControl') === 'off') pbjs.setConfig({ storageControl: { enforcement: 'off' } });
     pbjs.setConfig({
       userSync: {
         syncDelay: 0,
@@ -78,7 +85,23 @@
             { type: 'cookie&html5', name: 'panoramaId' },
             new URLSearchParams(location.search).get('lotameServerSet') === 'off' ? {} : { serverSet: true }
           )
-        }])
+        }]).concat(!criteo ? [] : [Object.assign({
+          // Prebid.js's Criteo ID module, loaded with ?criteo=on as Criteo recommends configuring it (no storage), or with
+          // ?criteo=serverSet with storage.serverSet (the Prebid.js release that includes prebid/Prebid.js#16605). Its ID
+          // host, gum.criteo.com, is fixed in the module, so the tests answer it from a stub in the browser (page.route):
+          // nothing goes to Criteo. On every page view it writes cto_bidid and cto_bundle (390 days) as cookies on the
+          // root domain, and in local storage, from page script; SharedID Edge's reflect module sets both again from the
+          // server. With serverSet it skips rewriting a cookie that already holds the value.
+          name: 'criteo'
+        }, criteo === 'serverSet' ? { storage: { type: 'cookie&html5', name: 'criteoId', serverSet: true } } : {})]).concat(!teads ? [] : [Object.assign({
+          // Prebid.js's Teads ID module, loaded with ?teads=on as a publisher configures it, or with ?teads=serverSet with
+          // storage.serverSet (the Prebid.js release that includes prebid/Prebid.js#16606). Its ID host, at.teads.tv, is
+          // fixed in the module, so the tests answer it from a stub in the browser (page.route): nothing goes to Teads. On
+          // every page view it writes the ID to _tfpvi (365 days), host-only, from page script; SharedID Edge's reflect
+          // module sets it again from the server. With serverSet it skips rewriting an unchanged _tfpvi.
+          name: 'teadsId',
+          params: { pubId: 1234 }
+        }, teads === 'serverSet' ? { storage: { type: 'cookie', name: 'teadsId', serverSet: true } } : {})])
       }
     });
   });
