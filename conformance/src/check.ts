@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { Case } from './cases.js';
+import type { Case, CaseFile } from './cases.js';
 
 interface SetCookie {
   readonly name: string;
@@ -92,14 +92,10 @@ export async function runCase(
     } catch {
       failures.push('body is not JSON');
     }
-    if (json !== undefined && expect.json !== undefined && !isDeepStrictEqual(json, expect.json)) {
-      failures.push(`json ${JSON.stringify(json)}, expected ${JSON.stringify(expect.json)}`);
-    }
-    if (json !== undefined && expect.jsonIncludes !== undefined && !includes(json, expect.jsonIncludes)) {
-      failures.push(`json ${JSON.stringify(json)} doesn't include ${JSON.stringify(expect.jsonIncludes)}`);
-    }
+    if (json !== undefined && expect.json !== undefined) failures.push(...jsonDifferences(json, expect.json, true));
+    if (json !== undefined && expect.jsonIncludes !== undefined) failures.push(...jsonDifferences(json, expect.jsonIncludes, false));
     for (const path of json === undefined ? [] : expect.jsonAbsent ?? []) {
-      if (hasPath(json, path.split('.'))) failures.push(`json ${JSON.stringify(json)} should not have ${path}`);
+      if (hasPath(json, path.split('.'))) failures.push(`json ${path}: ${JSON.stringify(valueAt(json, path.split('.')))}, expected absent`);
     }
     for (const [path, pattern] of json === undefined ? [] : Object.entries(expect.jsonPatterns ?? {})) {
       const value = valueAt(json, path.split('.'));
@@ -142,7 +138,6 @@ export async function runCase(
   return failures;
 }
 
-/** Whether `actual` contains `expected`: objects match on `expected`'s keys, recursively; anything else exactly. */
 /** The expectations with the `unavailable` paths moved from `json` and `jsonIncludes` to `jsonAbsent`. */
 function withoutUnavailable(expect: Case['expect'], unavailable: readonly string[]): Case['expect'] {
   if (unavailable.length === 0 || (expect.json === undefined && expect.jsonIncludes === undefined)) return expect;
@@ -165,12 +160,36 @@ function withoutPath(value: unknown, path: readonly string[]): unknown {
   return copy;
 }
 
-function includes(actual: unknown, expected: unknown): boolean {
-  if (isPlainObject(expected)) {
-    if (!isPlainObject(actual)) return false;
-    return Object.entries(expected).every(([key, value]) => Object.hasOwn(actual, key) && includes(actual[key], value));
+/**
+ * Where `actual` differs from `expected`, one failure per payload path (`json ext.modules.geo.status: "error", expected
+ * "ok"`), so that a known limitation can name the fields it explains. Objects are compared key by key, recursively,
+ * and a missing object is reported leaf by leaf; anything else, arrays included, is compared as a whole. With `exact`
+ * (`json`), a key `expected` doesn't have is a difference too; without (`jsonIncludes`), only `expected`'s keys are
+ * compared.
+ */
+function jsonDifferences(actual: unknown, expected: unknown, exact: boolean, path: readonly string[] = []): string[] {
+  if (!isPlainObject(expected) || !isPlainObject(actual)) {
+    return isDeepStrictEqual(actual, expected) ? [] : [`${jsonAt(path)}: ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`];
   }
-  return isDeepStrictEqual(actual, expected);
+  const differences = Object.entries(expected).flatMap(([key, value]) =>
+    Object.hasOwn(actual, key) ? jsonDifferences(actual[key], value, exact, [...path, key]) : absentLeaves(value, [...path, key])
+  );
+  if (exact) {
+    for (const [key, value] of Object.entries(actual)) {
+      if (!Object.hasOwn(expected, key)) differences.push(`${jsonAt([...path, key])}: ${JSON.stringify(value)}, expected absent`);
+    }
+  }
+  return differences;
+}
+
+/** A failure for each expected value under `path`, which the payload doesn't have: an object's leaves, one by one. */
+function absentLeaves(expected: unknown, path: readonly string[]): string[] {
+  if (!isPlainObject(expected) || Object.keys(expected).length === 0) return [`${jsonAt(path)}: absent, expected ${JSON.stringify(expected)}`];
+  return Object.entries(expected).flatMap(([key, value]) => absentLeaves(value, [...path, key]));
+}
+
+function jsonAt(path: readonly string[]): string {
+  return path.length === 0 ? 'json' : `json ${path.join('.')}`;
 }
 
 /** Whether `value` has the nested object keys in `path`. */
@@ -189,4 +208,106 @@ function valueAt(value: unknown, path: readonly string[]): unknown {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * A case a target's platform can't pass, and how it fails there: `failures` are patterns for the failures the
+ * platform's gap causes (`runCase`'s messages, such as `/^json ortb2\.device\.ip: absent, expected /`). The case is a
+ * known limitation (TAP `# TODO`) only when it fails and every failure matches one of them; any other failure fails the
+ * run, as does the case passing. Anchor each pattern, and name the assertion, header, cookie or payload path the gap
+ * breaks, not a whole kind of check.
+ */
+export interface Limitation {
+  readonly reason: string;
+  readonly failures: readonly RegExp[];
+}
+
+/**
+ * A request the adapter or the platform refuses, answering with `status` instead of running the case: the 500 of a
+ * configuration the adapter refuses, or a platform's own 403 or 404 for a request it doesn't pass on. A refused case is a
+ * known limitation when its response has that status, and fails the run otherwise: a response with any other status, or
+ * a case that passes. Nothing else in a refused response is checked, since all of it follows from the refusal.
+ */
+export interface Refusal {
+  readonly reason: string;
+  readonly status: number;
+}
+
+/**
+ * A target's known limitations: single cases by `file#case name`, and whole case files, only as refusals, by file name.
+ * A case can be refused on its own where the platform answers others in its file itself.
+ */
+export interface Limitations {
+  readonly cases: Readonly<Record<string, Limitation | Refusal>>;
+  readonly files: Readonly<Record<string, Refusal>>;
+}
+
+export const NO_LIMITATIONS: Limitations = { cases: {}, files: {} };
+
+/**
+ * What a target can't do (payload paths it has no data for, and cases it can't pass), and the origin it builds request
+ * URLs from when that isn't the URL the runner calls (see `RunningTarget` in targets.ts).
+ */
+export interface TargetGaps {
+  readonly unavailable: readonly string[];
+  readonly limitations: Limitations;
+  readonly publicOrigin?: string;
+}
+
+export interface FileResult {
+  readonly failed: number;
+  /** Cases that failed as a known platform limitation of the target. */
+  readonly limited: number;
+}
+
+/** The failures `limitation` doesn't explain: all of them when a refused case's response has another status. */
+function unexplained(failures: readonly string[], limitation: Limitation | Refusal): string[] {
+  if ('status' in limitation) return failures.some(failure => failure.startsWith(`status ${String(limitation.status)}, expected `)) ? [] : [...failures];
+  return failures.filter(failure => !limitation.failures.some(pattern => pattern.test(failure)));
+}
+
+/**
+ * Runs a file's cases, printing TAP. A case listed in `gaps.limitations` that fails only as its limitation expects is
+ * reported as `# TODO` and doesn't count as a failure; one that fails in any other way, or passes, does, so a regression
+ * in a limited case still fails the run and the list can't go stale. A case listed on its own wins over its file's
+ * refusal.
+ */
+export async function runFile(baseUrl: string, file: CaseFile, adaptHeaders?: HeaderAdapter, gaps: TargetGaps = { unavailable: [], limitations: NO_LIMITATIONS }): Promise<FileResult> {
+  let failed = 0;
+  let limited = 0;
+  console.log(`# ${file.file}: ${file.description}`);
+  for (const testCase of file.cases) {
+    const origin = caseOrigin(gaps.publicOrigin ?? baseUrl, file.config, testCase.request.headers ?? {});
+    const failures = await runCase(baseUrl, testCase, adaptHeaders, gaps.unavailable, origin);
+    const limitation = gaps.limitations.cases[`${file.file}#${testCase.name}`] ?? gaps.limitations.files[file.file];
+    if (limitation === undefined) {
+      if (failures.length === 0) {
+        console.log(`ok - ${testCase.name}`);
+      } else {
+        failed++;
+        console.log(`not ok - ${testCase.name}`);
+        for (const failure of failures) console.log(`  # ${failure}`);
+      }
+      continue;
+    }
+    if (failures.length === 0) {
+      failed++;
+      console.log(`not ok - ${testCase.name}`);
+      console.log('  # passes, but is listed as a known limitation of this target: remove it from src/targets.ts');
+      continue;
+    }
+    const others = unexplained(failures, limitation);
+    if (others.length === 0) {
+      limited++;
+      console.log(`not ok - ${testCase.name} # TODO known platform limitation: ${limitation.reason}`);
+      for (const failure of failures) console.log(`  # ${failure}`);
+    } else {
+      failed++;
+      const expected = 'status' in limitation ? `a ${String(limitation.status)} response` : 'only the failures it lists';
+      console.log(`not ok - ${testCase.name}`);
+      console.log(`  # fails other than as its known platform limitation (${limitation.reason}), which expects ${expected}:`);
+      for (const failure of failures) console.log(`  # ${others.includes(failure) ? 'unexpected: ' : 'expected: '}${failure}`);
+    }
+  }
+  return { failed, limited };
 }

@@ -2,6 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { EU_COUNTRY_CODES } from '@sharedid-edge/core';
 import type { BuildOption } from './cases.js';
+import { NO_LIMITATIONS, type Limitation, type Limitations, type Refusal } from './check.js';
 import { freePort } from './emulator.js';
 import { startDockerTarget } from './docker-nginx.js';
 import { startFastlyTarget } from './fastly-viceroy.js';
@@ -30,11 +31,13 @@ export interface RunningTarget {
    */
   readonly unavailable: readonly string[];
   /**
-   * Cases the platform can't pass, by `file#case name` (or every case of a file, by its name), with the reason. The
-   * runner reports them as TODO instead of failures, and fails if one passes. Only for a documented limitation of the
-   * platform itself, never to skip a failure of the adapter; the adapter's README says what it means for publishers.
+   * Cases the platform can't pass, by `file#case name`, and files whose configuration the adapter refuses, by file name,
+   * each with the reason and the failures it expects (`Limitation` and `Refusal` in check.ts). The runner reports a
+   * case as TODO when it fails only as expected, and fails the run when it fails otherwise or passes. Only for a
+   * documented limitation of the platform itself, never to skip a failure of the adapter; the adapter's README says
+   * what it means for publishers.
    */
-  readonly limitations: Readonly<Record<string, string>>;
+  readonly limitations: Limitations;
   /**
    * The vendor stubs' URLs (vendor-stub.ts), by module, when the target runs them: the Node.js and docker targets, for a
    * configuration whose SID_MODULES lists `id5` or `intentiq`. Their `GET /__requests` lists what the server sent
@@ -159,20 +162,78 @@ const UNAVAILABLE: Readonly<Record<TargetName, readonly string[]>> = {
   fastly: ['ortb2.device.geo.utcoffset']
 };
 
-/** The cases of `file` named in `names`, each with `reason`. */
-function limited(file: string, reason: string, names: readonly string[]): [string, string][] {
-  return names.map(name => [`${file}#${name}`, reason]);
+/** The cases of `file` named in `names`, each with `limitation`. */
+function limited(file: string, limitation: Limitation | Refusal, names: readonly string[]): [string, Limitation | Refusal][] {
+  return names.map(name => [`${file}#${name}`, limitation]);
+}
+
+/** Each of `files`, whose configuration the adapter refuses: a configuration error's 500 for every request. */
+function refused(reason: string, files: readonly string[]): [string, Refusal][] {
+  return files.map(file => [file, { reason, status: 500 }]);
 }
 
 /**
- * Cases a target can't pass, by `file#case name` (or a whole file by its name); see `RunningTarget.limitations`.
+ * A target's limitations from `file#case name` and `file` entries. A whole file can only be a refusal: a limitation
+ * that leaves the response's status alone must name each case, with the failures it expects.
+ */
+function limitations(entries: readonly [string, Limitation | Refusal][]): Limitations {
+  const cases: Record<string, Limitation | Refusal> = {};
+  const files: Record<string, Refusal> = {};
+  for (const [key, limitation] of entries) {
+    if (key.includes('#')) cases[key] = limitation;
+    else if ('status' in limitation) files[key] = limitation;
+    else throw new Error(`${key}: a whole case file can only be listed as refused; list its cases, with the failures they expect`);
+  }
+  return { cases, files };
+}
+
+/**
+ * The failures of a platform that gives no location: the geo module reports `empty`, and the location fields are
+ * missing.
+ */
+const NO_GEO_FAILURES: readonly RegExp[] = [/^json ortb2\.device\.geo\.\w+: absent, expected /, /^json ext\.modules\.geo\.status: "empty", expected "ok"$/];
+/**
+ * The failures of a platform that gives no location where GDPR would follow from the country: it doesn't apply, so the
+ * SharedID (and the ec module's ID) is set, or kept, rather than refused or deleted.
+ */
+const GDPR_NOT_FROM_LOCATION_FAILURES: readonly RegExp[] = [
+  /^expected no cookies, got (?:ts-ec, )?_pubcid, _pubcid_sv$/,
+  /^cookie _pubcid(?:_sv)?: value "[\da-f-]{36}", expected ""$/,
+  /^cookie _pubcid(?:_sv)?: Max-Age 31536000, expected 0$/,
+  /^header x-sharedid-status: null, expected "denied: tcf: GDPR applies and there is no TC string"$/,
+  /^json ext\.modules\.ec\.status: "ok", expected "empty"$/,
+  /^json ortb2: \{"user":\{"ext":\{"eids":\[\{"source":"ts\.iabtechlab\.com","uids":\[[^\]]*\]\}\]\}\}\}, expected absent$/
+];
+/**
+ * The failures of a target whose client IP is the loopback address: the `ip` module reports it, the `ec` module's
+ * prefix is its HMAC, and the IP database modules find nothing for it.
+ */
+const IP_FAILURES: readonly RegExp[] = [/^json ortb2\.device\.ip: "127\.0\.0\.1", expected "[^"]+"$/, /^json ortb2\.device\.ipv6: absent, expected "[^"]+"$/];
+const EC_PREFIX_FAILURES: readonly RegExp[] = [/^cookie ts-ec: value "[\da-f]{64}\.[A-Za-z\d]{6}" doesn't match \//];
+const IP_LOOKUP_FAILURES: readonly RegExp[] = [
+  /^json ortb2\.device\.geo\.(?:type|country|ipservice): absent, expected /,
+  /^json ortb2\.device\.ext\.traffic\.(?:proxy|sources): absent, expected /,
+  /^json ext\.modules\.(?:dbip|maxmind|ip2location)\.status: "empty", expected "ok"$/
+];
+/** The encrypted-ip module's failures when it can't encrypt: `error`, and no value for any recipient. */
+const NO_ENCRYPTION_FAILURES: readonly RegExp[] = [
+  /^json ext\.modules\.encrypted-ip\.status: "error", expected "ok"$/,
+  /^json ext\.modules\.encrypted-ip\.stale: absent, expected true$/,
+  /^json eip\.(?:google|pbs\.[\w.:-]+)\.(?:value|kid): undefined doesn't match \//,
+  /^json eip\.pbs\.[\w.:-]+\.stale: absent, expected true$/
+];
+
+/**
+ * Cases a target can't pass, by `file#case name`, and files whose configuration its adapter refuses, by file name; see
+ * `RunningTarget.limitations`. Each limitation names the failures it expects, so any other failure of the case fails
+ * the run.
  *
  * AWS Emulator, with nothing in front of the function URL (SID_BEHIND_CLOUDFRONT=false):
  * - No location: that's CloudFront's (its CloudFront-Viewer-* headers), so the geo module has nothing, and GDPR can't
  *   follow from the visitor's country.
  * - The client IP is the connection's (`requestContext.http.sourceIp`), which the suite can't choose: it's always the
- *   loopback address, so the cases that set one (through X-Forwarded-For) for the ip, ec, dbip and maxmind modules can't
- *   pass.
+ *   loopback address, so the cases that set one (through X-Forwarded-For) for the ip, ec, encrypted-ip, dbip, maxmind
+ *   and ip2location modules can't pass.
  * - AWS Emulator answers every request that carries an Origin header, or `Sec-Fetch-Site: cross-site`, with its own 403
  *   AccessDenied (its guard against web pages driving a local emulator, with no setting to allow an origin), so the CORS
  *   cases and the clickid module's cross-site case never reach the function. Lambda function URLs on AWS pass them to
@@ -185,10 +246,22 @@ const NO_LOCATION = 'no location without CloudFront in front of the function URL
 const CLIENT_IP = "the client IP is the connection's, which the suite can't set";
 const NO_LOCATION_OR_CLIENT_IP = `${NO_LOCATION}, and ${CLIENT_IP}`;
 const NO_UPSTREAM = "the adapter doesn't support trusted-upstream mode, and refuses SID_UPSTREAM_SECRETS";
+const EMULATOR_GEO: Limitation = { reason: NO_LOCATION, failures: NO_GEO_FAILURES };
+const EMULATOR_GDPR: Limitation = { reason: NO_LOCATION, failures: GDPR_NOT_FROM_LOCATION_FAILURES };
+const EMULATOR_IP: Limitation = { reason: CLIENT_IP, failures: IP_FAILURES };
+const EMULATOR_EC: Limitation = { reason: CLIENT_IP, failures: EC_PREFIX_FAILURES };
+const EMULATOR_LOOKUP: Limitation = { reason: CLIENT_IP, failures: IP_LOOKUP_FAILURES };
+const EMULATOR_GEO_AND_LOOKUP: Limitation = { reason: NO_LOCATION_OR_CLIENT_IP, failures: [...NO_GEO_FAILURES, ...IP_LOOKUP_FAILURES] };
+const EMULATOR_X_FORWARDED_HOST: Refusal = {
+  reason: "AWS Emulator's function URL doesn't pass on a single X-Forwarded-Host as the client sent it, so the function sees another host, which SID_HOSTS answers with a 404",
+  status: 404
+};
+
 /** The cases where GDPR follows from the visitor's country, which a target without a location can't pass. */
-function gdprByLocation(reason: string): [string, string][] {
+function gdprByLocation(reason: string): [string, Limitation | Refusal][] {
+  const limitation: Limitation = { reason, failures: GDPR_NOT_FROM_LOCATION_FAILURES };
   return [
-    ...limited('consent-eu-location.json', reason, [
+    ...limited('consent-eu-location.json', limitation, [
       'an EU visitor without a TC string gets no ID cookies',
       "an EU visitor's existing ID cookies are deleted without a TC string",
       'a UK visitor without a TC string gets no ID cookies',
@@ -197,8 +270,8 @@ function gdprByLocation(reason: string): [string, string][] {
       "a UK visitor's existing ID cookies are deleted without a TC string",
       "a visitor in Turkey's existing ID cookies are deleted without a TC string"
     ]),
-    ...limited('consent-no-tcf.json', reason, ['GDPR applies from the location without a TC string: nothing is set, as in every build']),
-    ...limited('module-ec-gdpr.json', reason, [
+    ...limited('consent-no-tcf.json', limitation, ['GDPR applies from the location without a TC string: nothing is set, as in every build']),
+    ...limited('module-ec-gdpr.json', limitation, [
       'a UK visitor without a TC string gets no EC and no SharedID',
       'a Norwegian visitor without a TC string gets no EC or SharedID, and an existing ts-ec is kept',
       'a visitor in Turkey without a TC string gets no EC or SharedID'
@@ -210,68 +283,99 @@ function gdprByLocation(reason: string): [string, string][] {
  * Lambda@Edge on viewer-request: CloudFront adds its location headers only after the viewer request, so there is none,
  * and the conformance stand-in leaves GDPR without a location to the client (gdprWithoutLocation `client`; the default,
  * `applies`, is unit-tested). The cases where GDPR follows from the country can't pass, and the adapter refuses the
- * geo module (every request is a 500), so every file that turns it on is listed whole, the runner checking none passes.
+ * geo module (every request is a 500), so every file that turns it on is listed as refused.
  */
 const VIEWER_NO_LOCATION = 'no location in a viewer-request function: CloudFront adds its location headers after the viewer request';
 const VIEWER_NO_GEO = "the geo module needs the visitor's location, which a viewer-request function doesn't have: the adapter refuses it";
 
 /**
  * The encrypted-ip cases that encrypt (every other one sends nothing, or fails before encrypting), which a runtime
- * without Web Crypto X25519 can't pass (the module reports `error`), nor a target whose client IP the suite can't set
- * (the value's length follows from the address).
+ * without Web Crypto X25519 can't pass (the module reports `error`, with no value), nor a target whose client IP the
+ * suite can't set.
  */
-function encryptedIpCases(reason: string): [string, string][] {
+function encryptedIpCases(reason: string): [string, Limitation | Refusal][] {
+  const limitation: Limitation = { reason, failures: NO_ENCRYPTION_FAILURES };
   return [
-    ...limited('module-encrypted-ip.json', reason, [
+    ...limited('module-encrypted-ip.json', limitation, [
       'encrypts an IPv4 address for Google as eip.google, outside ortb2',
       'encrypts an IPv6 address, in RFC 5952 form',
       'encrypts the address with opt-in to precise geolocation'
     ]),
-    ...limited('module-encrypted-ip-pbs.json', reason, [
+    ...limited('module-encrypted-ip-pbs.json', limitation, [
       'encrypts an IPv4 address for the Prebid Server host, keyed by its name',
       'encrypts an IPv6 address for the Prebid Server host'
     ]),
-    ...limited('module-encrypted-ip-both.json', reason, ['encrypts for every recipient separately']),
-    ...limited('module-encrypted-ip-missing-key.json', reason, ['leaves out the recipients without a key, and reports stale']),
-    ['module-encrypted-ip-stale.json', reason]
+    ...limited('module-encrypted-ip-both.json', limitation, ['encrypts for every recipient separately']),
+    ...limited('module-encrypted-ip-missing-key.json', limitation, ['leaves out the recipients without a key, and reports stale']),
+    ...limited('module-encrypted-ip-stale.json', limitation, ['sends no value for a key over 24 hours old, marks one ahead of the clock stale, and reports stale'])
   ];
 }
 const NO_X25519 = "the runtime's Web Crypto has no X25519, which HPKE needs";
 
 /**
- * Forwarding modules (tag-gateway), and modules that send requests from run (id5, intentiq): adapters whose platform doesn't send
- * requests to other hosts refuse one in
- * SID_MODULES (no `forwardFetch`: every request the adapter answers is a 500), so their files are listed, except, for a
- * target whose platform routes only the base path to the adapter (Azure's route template), the cases that expect the
- * platform's own 404 for a path the module doesn't own.
+ * Forwarding modules (tag-gateway), and modules that send requests from run (id5, intentiq): adapters whose platform
+ * doesn't send requests to other hosts refuse one in SID_MODULES (no `forwardFetch`: every request the adapter answers
+ * is a 500), so their files are listed as refused. A platform that routes only the base path to the adapter (Azure's
+ * route template, `routesBasePathOnly`) answers the module's own paths with its 404 instead: those cases are listed
+ * with that, except the ones that expect it.
  */
 const NO_FORWARDING = "the adapter doesn't support forwarding modules, and refuses one in SID_MODULES";
 const FORWARDING_FILES = ['module-tag-gateway.json', 'module-tag-gateway-gpc-anonymous.json', 'module-tag-gateway-invalid-config.json', 'module-tag-gateway-dot-segment.json', 'module-id5.json', 'module-intentiq.json'];
-function forwardingFiles(reason: string, except: readonly string[] = []): [string, string][] {
+const BASE_PATH_ROUTE = "the platform routes only the base path to the function, and answers the module's own paths with its 404";
+function forwardingFiles(reason: string, routesBasePathOnly = false): [string, Refusal][] {
+  if (!routesBasePathOnly) return refused(reason, FORWARDING_FILES);
   return FORWARDING_FILES.flatMap(file => {
-    const parsed = JSON.parse(readFileSync(join(ROOT, 'conformance/cases', file), 'utf8')) as { readonly cases: readonly { readonly name: string }[] };
-    const names = parsed.cases.map(c => c.name);
-    return names.some(name => except.includes(name)) ? limited(file, reason, names.filter(name => !except.includes(name))) : [[file, reason]];
+    const parsed = JSON.parse(readFileSync(join(ROOT, 'conformance/cases', file), 'utf8')) as { readonly cases: readonly { readonly name: string; readonly request: { readonly path: string }; readonly expect: { readonly status: number } }[] };
+    return parsed.cases.flatMap((testCase): [string, Refusal][] => {
+      if (/^\/_sid(?:[/?]|$)/.test(testCase.request.path)) return [[`${file}#${testCase.name}`, { reason, status: 500 }]];
+      return testCase.expect.status === 404 ? [] : [[`${file}#${testCase.name}`, { reason: BASE_PATH_ROUTE, status: 404 }]];
+    });
   });
 }
 /**
  * The function runs inside AWS Emulator, outside the suite's processes, so the upstream stand-in can't answer its
  * forwarding requests, and aws-emulator.ts refuses them rather than let them reach the internet: the tag-gateway cases
- * that reach the gateway fail there; the blocked ones, and the GDPR-by-location one (no location), don't. The lambda
+ * that reach the gateway get the module's 502 (`x-sharedid-forwarding: error`, a plain-text body), and the id5 and
+ * intentiq modules report `empty`, with no EID and no cache cookie; the blocked tag-gateway cases don't fail. The lambda
  * target passes them.
  */
 const NO_STAND_IN = "the function runs inside AWS Emulator, where the suite's stand-in for forwarding requests can't answer them";
 const NO_STAND_IN_OR_CLIENT_IP = `${NO_STAND_IN}, and ${CLIENT_IP}`;
+const GATEWAY_ERROR: Limitation = {
+  reason: NO_STAND_IN,
+  failures: [
+    /^status 502, expected \d+$/,
+    /^header x-sharedid-forwarding: "error", expected "[^"]+"$/,
+    /^header content-type: "text\/plain; charset=utf-8", expected "[^"]+"$/,
+    /^header cache-control: "no-store", expected "[^"]+"$/,
+    /^header location: null, expected "[^"]+"$/,
+    /^body is not JSON$/,
+    /^body is 11 bytes, expected \d+$/
+  ]
+};
+const VENDOR_UNREACHED: Limitation = {
+  reason: NO_STAND_IN_OR_CLIENT_IP,
+  failures: [
+    /^json eids: \[\{"source":"pubcid\.org","uids":\[[^\]]*\]\}\], expected /,
+    /^json ext\.modules\.(?:id5|intentiq)\.status: "empty", expected "ok"$/,
+    /^header x-sharedid-modules: "(id5|intentiq)=empty", expected "\1=ok"$/,
+    /^cookie sid_(?:id5_173|intentiq) was not set$/
+  ]
+};
 /**
  * AWS Emulator's function URL hands the function the Cookie header both in `cookies` and in `headers`; on AWS it's only in
  * `cookies`. The adapter joins the two, as payload format 2.0 needs, so the function sees each cookie twice, and the
- * reflect module, taking them for a host-only copy next to a domain one, deletes the host-only copy as well.
+ * reflect module, taking them for a host-only copy next to a domain one, deletes the host-only copy as well: an extra
+ * host-only Set-Cookie for each.
  */
-const COOKIES_TWICE = "AWS Emulator's function URL passes the Cookie header in headers as well as cookies, so the function sees each cookie twice";
+const COOKIES_TWICE: Limitation = {
+  reason: "AWS Emulator's function URL passes the Cookie header in headers as well as cookies, so the function sees each cookie twice",
+  failures: [/^unexpected cookies: [\w-]+ \(host-only\)(?:, [\w-]+ \(host-only\))*$/]
+};
 
-const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, string>>>>> = {
-  'lambda-aws-emulator': Object.fromEntries([
-    ...limited('module-tag-gateway.json', NO_STAND_IN, [
+const LIMITATIONS: Readonly<Partial<Record<TargetName, Limitations>>> = {
+  'lambda-aws-emulator': limitations([
+    ...limited('module-tag-gateway.json', GATEWAY_ERROR, [
       "forwards a measurement hit to the tag's gateway host, with the client IP and location from the platform and only Google's cookies",
       'forwards an IPv6 client address in full',
       'forwards a POST hit as a POST',
@@ -283,20 +387,20 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, s
       'forwards without the client IP or precise location when the TC string has no opt-in to precise geolocation',
       'forwards without the client IP or precise location with a US privacy opt-out of sale'
     ]),
-    ...limited('module-tag-gateway.json', NO_LOCATION, ['forwards nothing for an EU visitor without a TC string']),
-    ...limited('module-tag-gateway-gpc-anonymous.json', NO_STAND_IN, [
+    ...limited('module-tag-gateway.json', { ...GATEWAY_ERROR, reason: `${NO_LOCATION}, so GDPR doesn't block the hit, and ${NO_STAND_IN}` }, ['forwards nothing for an EU visitor without a TC string']),
+    ...limited('module-tag-gateway-gpc-anonymous.json', GATEWAY_ERROR, [
       'forwards a hit with Global Privacy Control anonymously: no client IP or location',
       'serves the tag script with Global Privacy Control',
       'forwards the client IP and location as usual without Global Privacy Control'
     ]),
     // The id5 module asks ID5 only from a routable client IP, and there the client IP is the loopback address.
-    ...limited('module-id5.json', NO_STAND_IN_OR_CLIENT_IP, [
+    ...limited('module-id5.json', VENDOR_UNREACHED, [
       'fetches the ID5 ID with the client IP, user agent and SharedID, returns it in eids and caches it',
       'fetches it on /sync too, where only the cache cookie is set',
       "fetches it where GDPR applies with ID5's vendor consent, purposes 1 and 2, and Special Feature 1"
     ]),
     // So does the intentiq module.
-    ...limited('module-intentiq.json', NO_STAND_IN_OR_CLIENT_IP, [
+    ...limited('module-intentiq.json', VENDOR_UNREACHED, [
       'fetches the IntentIQ IDs with the client IP, user agent, site and SharedID, returns them in eids and caches them',
       'fetches them on /sync too, where only the cache cookie is set',
       "fetches them where GDPR applies with IntentIQ's vendor consent, sending the TC string in the gdpr-consent header",
@@ -305,9 +409,9 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, s
     ]),
     ...encryptedIpCases(CLIENT_IP),
     // the module is off here, but the case shows the ip module's ortb2.device.ip for its fixture client IP
-    ...limited('module-encrypted-ip-off.json', CLIENT_IP, ['adds no eip field unless listed in SID_MODULES']),
+    ...limited('module-encrypted-ip-off.json', EMULATOR_IP, ['adds no eip field unless listed in SID_MODULES']),
     ...gdprByLocation(NO_LOCATION),
-    ...limited('module-geo.json', NO_LOCATION, [
+    ...limited('module-geo.json', EMULATOR_GEO, [
       'returns the location as device.geo, precise fields included',
       'strips the country prefix from the region and leaves out unknown fields',
       'ignores invalid coordinates and an unknown time zone',
@@ -319,16 +423,16 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, s
       'sends only coarse fields with an invalid TC string',
       'sends the precise fields with opt-in to precise geolocation'
     ]),
-    ...limited('module-geo-coarse.json', NO_LOCATION, [
+    ...limited('module-geo-coarse.json', EMULATOR_GEO, [
       'sends only the coarse fields',
       'sends only the coarse fields even with opt-in to precise geolocation'
     ]),
-    ...limited('module-ip.json', CLIENT_IP, [
+    ...limited('module-ip.json', EMULATOR_IP, [
       'adds an IPv4 client address as device.ip',
       'adds an IPv6 client address as device.ipv6, in RFC 5952 form',
       'sends the full address with opt-in to precise geolocation'
     ]),
-    ...limited('module-ec.json', CLIENT_IP, [
+    ...limited('module-ec.json', EMULATOR_EC, [
       'mints ts-ec from an IPv4 address',
       "mints ts-ec from an IPv6 address's /64",
       'mints the same prefix for an IPv6 address in 2001:db8:abcd:1::/64',
@@ -336,26 +440,26 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, s
       "mints ts-ec on /sync (Prebid.js's pixelUrl call), with the pixel response otherwise unchanged"
     ]),
 
-    ...limited('module-dbip.json', CLIENT_IP, [
+    ...limited('module-dbip.json', EMULATOR_LOOKUP, [
       'fills in the country for an IPv4 address when the CDN has none',
       'fills in the country for an IPv6 address',
       'sends the country with Global Privacy Control and for a COPPA request'
     ]),
-    ...limited('module-dbip.json', NO_LOCATION, ["leaves the CDN's country alone"]),
-    ...limited('module-dbip.json', NO_LOCATION_OR_CLIENT_IP, ["fills in the country when the CDN's has no alpha-3 code (Tor, T1)"]),
-    ...limited('module-dbip-replace.json', NO_LOCATION_OR_CLIENT_IP, ["replaces the CDN's country, keeping geo's other fields"]),
-    ...limited('module-data-stale.json', CLIENT_IP, [
+    ...limited('module-dbip.json', EMULATOR_GEO, ["leaves the CDN's country alone"]),
+    ...limited('module-dbip.json', EMULATOR_GEO_AND_LOOKUP, ["fills in the country when the CDN's has no alpha-3 code (Tor, T1)"]),
+    ...limited('module-dbip-replace.json', EMULATOR_GEO_AND_LOOKUP, ["replaces the CDN's country, keeping geo's other fields"]),
+    ...limited('module-data-stale.json', EMULATOR_LOOKUP, [
       'keeps the last valid country and reports stale data for IPv4',
       'keeps the last valid country and reports stale data for IPv6 with denied storage'
     ]),
-    ...limited('module-maxmind.json', CLIENT_IP, [
+    ...limited('module-maxmind.json', EMULATOR_LOOKUP, [
       'fills in the country, with ipservice 3, when the CDN has none',
       'fills in the country for an IPv6 address',
       'sends the country with Global Privacy Control and for a COPPA request'
     ]),
-    ...limited('module-maxmind.json', NO_LOCATION, ["leaves the CDN's country alone, with no ipservice"]),
-    ...limited('module-maxmind-replace.json', NO_LOCATION_OR_CLIENT_IP, ["replaces the CDN's country, keeping geo's other fields"]),
-    ...limited('module-ip2location.json', CLIENT_IP, [
+    ...limited('module-maxmind.json', EMULATOR_GEO, ["leaves the CDN's country alone, with no ipservice"]),
+    ...limited('module-maxmind-replace.json', EMULATOR_GEO_AND_LOOKUP, ["replaces the CDN's country, keeping geo's other fields"]),
+    ...limited('module-ip2location.json', EMULATOR_LOOKUP, [
       'fills in the country, with ipservice 1, and sends the proxy signal',
       'does the same for an IPv6 address',
       'sends a public proxy on its own',
@@ -363,17 +467,17 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, s
       'sends only the traffic signal when the country has no alpha-3 code',
       'sends the country with Global Privacy Control and for a COPPA request'
     ]),
-    ...limited('module-ip2location.json', NO_LOCATION_OR_CLIENT_IP, ["leaves the CDN's country alone, and still sends the proxy signal"]),
-    ...limited('module-ip2location-replace.json', NO_LOCATION_OR_CLIENT_IP, ["replaces the CDN's country, keeping geo's other fields, and sends the proxy signal"]),
-    ...limited('routes.json', 'AWS Emulator refuses requests with an Origin header before they reach the function', [
+    ...limited('module-ip2location.json', EMULATOR_GEO_AND_LOOKUP, ["leaves the CDN's country alone, and still sends the proxy signal"]),
+    ...limited('module-ip2location-replace.json', EMULATOR_GEO_AND_LOOKUP, ["replaces the CDN's country, keeping geo's other fields, and sends the proxy signal"]),
+    ...limited('routes.json', { reason: 'AWS Emulator refuses requests with an Origin header before they reach the function, with its own 403', status: 403 }, [
       'v1 allows credentialed CORS from a configured origin',
       'v1 sends no CORS headers for other origins',
       'v1 answers a CORS preflight from a configured origin'
     ]),
-    ...limited('module-clickid.json', 'AWS Emulator refuses requests with Sec-Fetch-Site: cross-site before they reach the function', [
+    ...limited('module-clickid.json', { reason: 'AWS Emulator refuses requests with Sec-Fetch-Site: cross-site before they reach the function, with its own 403', status: 403 }, [
       'ignores the url parameter on a request from another site (Sec-Fetch-Site: cross-site), even naming an allowed host'
     ]),
-    ...limited('trusted-upstream.json', "AWS Emulator's function URL doesn't pass on a single X-Forwarded-Host as the client sent it, so the function sees another host (SID_HOSTS then answers 404)", [
+    ...limited('trusted-upstream.json', EMULATOR_X_FORWARDED_HOST, [
       "the forwarded country decides GDPR, not the CDN edge's (a US visitor through an EU edge gets the ID)",
       'an EU visitor through a US edge gets no ID cookies without a TC string',
       'a UK visitor (outside the EU, where GDPR applies) through a US edge gets no ID cookies without a TC string',
@@ -382,7 +486,7 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, s
       "no forwarded client IP means none, not the edge's",
       "the forwarded host picks another publisher's settings and cookie domain"
     ]),
-    ...limited('cookie-domain-auto-upstream.json', "AWS Emulator's function URL doesn't pass on a single X-Forwarded-Host as the client sent it, so the function sees another host (SID_HOSTS then answers 404)", [
+    ...limited('cookie-domain-auto-upstream.json', EMULATOR_X_FORWARDED_HOST, [
       'a parent of the forwarded site',
       'the forwarded site itself',
       'another publisher through the same deployment gets its own domain',
@@ -426,28 +530,30 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Readonly<Record<string, s
     ...limited('module-sync-modules.json', COOKIES_TWICE, [
       'runs reflect on /sync and reports geo, which runs on /v1 only, as skipped, in SID_MODULES order'
     ]),
-    ...limited('forwarded-headers-untrusted.json', NO_LOCATION, [
-      "a forged country doesn't override the platform's EU country",
-      "the payload has the platform's location, not the forged one"
-    ])
+    ...limited('forwarded-headers-untrusted.json', EMULATOR_GDPR, ["a forged country doesn't override the platform's EU country"]),
+    ...limited('forwarded-headers-untrusted.json', EMULATOR_GEO, ["the payload has the platform's location, not the forged one"])
   ]),
   // Trusted-upstream mode is refused on these adapters (SID_UPSTREAM_SECRETS is a configuration error, so every request
   // gets a 500); see their READMEs.
-  'lambda-edge': Object.fromEntries([['trusted-upstream.json', NO_UPSTREAM], ['cookie-domain-auto-upstream.json', NO_UPSTREAM], ...forwardingFiles(NO_FORWARDING)]),
-  'lambda-edge-viewer': Object.fromEntries([
+  'lambda-edge': limitations([...refused(NO_UPSTREAM, ['trusted-upstream.json', 'cookie-domain-auto-upstream.json']), ...forwardingFiles(NO_FORWARDING)]),
+  'lambda-edge-viewer': limitations([
     ...gdprByLocation(VIEWER_NO_LOCATION),
-    ...['forwarded-headers-untrusted.json', 'module-dbip.json', 'module-dbip-replace.json', 'module-geo.json', 'module-geo-coarse.json', 'module-geo-invalid-config.json', 'module-ip2location.json', 'module-ip2location-replace.json', 'module-maxmind.json', 'module-maxmind-replace.json', 'module-sync-modules.json'].map((file): [string, string] => [file, VIEWER_NO_GEO]),
-    ['trusted-upstream.json', NO_UPSTREAM],
-    ['cookie-domain-auto-upstream.json', NO_UPSTREAM],
+    ...refused(VIEWER_NO_GEO, ['forwarded-headers-untrusted.json', 'module-dbip.json', 'module-dbip-replace.json', 'module-geo.json', 'module-geo-coarse.json', 'module-geo-invalid-config.json', 'module-ip2location.json', 'module-ip2location-replace.json', 'module-maxmind.json', 'module-maxmind-replace.json', 'module-sync-modules.json']),
+    ...refused(NO_UPSTREAM, ['trusted-upstream.json', 'cookie-domain-auto-upstream.json']),
     ...forwardingFiles(NO_FORWARDING)
   ]),
-  vercel: { 'trusted-upstream.json': NO_UPSTREAM, 'cookie-domain-auto-upstream.json': NO_UPSTREAM },
+  vercel: limitations(refused(NO_UPSTREAM, ['trusted-upstream.json', 'cookie-domain-auto-upstream.json'])),
   // Azure's route template sends only the base path to the function: the stand-in answers other paths with its own 404.
-  azure: Object.fromEntries([['trusted-upstream.json', NO_UPSTREAM], ['cookie-domain-auto-upstream.json', NO_UPSTREAM], ...forwardingFiles(NO_FORWARDING, ['owns only its prefix and what is under it', 'owns no path'])]),
-  gcp: { 'trusted-upstream.json': NO_UPSTREAM, 'cookie-domain-auto-upstream.json': NO_UPSTREAM },
-  akamai: Object.fromEntries([['trusted-upstream.json', NO_UPSTREAM], ['cookie-domain-auto-upstream.json', NO_UPSTREAM], ...encryptedIpCases(NO_X25519), ...forwardingFiles(NO_FORWARDING)]),
-  fastly: Object.fromEntries([...encryptedIpCases(NO_X25519), ...forwardingFiles(NO_FORWARDING)])
+  azure: limitations([...refused(NO_UPSTREAM, ['trusted-upstream.json', 'cookie-domain-auto-upstream.json']), ...forwardingFiles(NO_FORWARDING, true)]),
+  gcp: limitations(refused(NO_UPSTREAM, ['trusted-upstream.json', 'cookie-domain-auto-upstream.json'])),
+  akamai: limitations([...refused(NO_UPSTREAM, ['trusted-upstream.json', 'cookie-domain-auto-upstream.json']), ...encryptedIpCases(NO_X25519), ...forwardingFiles(NO_FORWARDING)]),
+  fastly: limitations([...encryptedIpCases(NO_X25519), ...forwardingFiles(NO_FORWARDING)])
 };
+
+/** The known limitations of `target`'s platform; see `RunningTarget.limitations`. */
+export function targetLimitations(target: TargetName): Limitations {
+  return LIMITATIONS[target] ?? NO_LIMITATIONS;
+}
 
 /** The environment without SID_* settings, so only the case file's reach a target that's given the environment. */
 function withoutSettings(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -524,7 +630,7 @@ export async function startTarget(
       preload: ['upstream-preload.js', ...(noTcf ? ['no-tcf.js'] : [])],
       vendorStubs: stubbedVendors(config)
     });
-    return { baseUrl, publicOrigin: caseConfig['SID_PUBLIC_ORIGIN'] ?? baseUrl, stop, requestHeaders: headers => ({ ...headers }), unavailable: UNAVAILABLE[target], limitations: LIMITATIONS[target] ?? {}, vendorStubs };
+    return { baseUrl, publicOrigin: caseConfig['SID_PUBLIC_ORIGIN'] ?? baseUrl, stop, requestHeaders: headers => ({ ...headers }), unavailable: UNAVAILABLE[target], limitations: targetLimitations(target), vendorStubs };
   }
   if (target === 'fastly') {
     // The real Compute package (deploy*/main.wasm) in Viceroy, Fastly's local runtime, behind a relay that sends each
@@ -538,7 +644,7 @@ export async function startTarget(
       wasm: join(ROOT, 'packages/adapters/fastly', bundle, 'main.wasm'),
       requests
     });
-    return { baseUrl, publicOrigin: caseConfig['SID_PUBLIC_ORIGIN'] ?? baseUrl, stop, requestHeaders: headers => ({ ...headers }), unavailable: UNAVAILABLE[target], limitations: LIMITATIONS[target] ?? {} };
+    return { baseUrl, publicOrigin: caseConfig['SID_PUBLIC_ORIGIN'] ?? baseUrl, stop, requestHeaders: headers => ({ ...headers }), unavailable: UNAVAILABLE[target], limitations: targetLimitations(target) };
   }
   let child: ChildProcess;
   // Processes the target needs besides `child`, stopped with it.
@@ -670,7 +776,7 @@ export async function startTarget(
     stop,
     requestHeaders: target === 'wrangler' ? asRequestCf : headers => ({ ...headers }),
     unavailable: UNAVAILABLE[target],
-    limitations: LIMITATIONS[target] ?? {},
+    limitations: targetLimitations(target),
     vendorStubs
   };
 }
