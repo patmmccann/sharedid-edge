@@ -117,6 +117,8 @@ export async function refreshData<T>(source: UpdateSource<T>, options: UpdateOpt
     const data = download === undefined ? undefined : await bounded(Promise.resolve(source.decode(download.bytes)));
     if (download !== undefined && data === undefined) throw new TypeError('Snapshot data must be JSON-serializable');
     const json = data === undefined ? undefined : JSON.stringify(data);
+    // JSON.stringify gives undefined for some values (a toJSON returning undefined): never mistake that for a 304.
+    if (download !== undefined && json === undefined) throw new TypeError('Snapshot data must be JSON-serializable');
     const content = json === undefined ? manifest?.content : await sha256(json);
     const changed = !previousValid || (json !== undefined && content !== manifest?.content);
     const generation = nextGeneration(manifest, stored !== undefined && manifest === undefined, now());

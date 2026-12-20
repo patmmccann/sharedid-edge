@@ -199,6 +199,15 @@ describe('generations', () => {
     expect(await readSnapshot(legacy, 'list', numbers)).toMatchObject({ data: [1], checkedAt: 3000 });
   });
 
+  it('fails a download whose data serializes to nothing, keeping the manifest as it was', async () => {
+    const store = new VersionedMemoryStore();
+    await refreshData(changing([1]), { store, now: () => 1000 });
+    const previous = store.values.get(MANIFEST);
+    const source: UpdateSource = { ...changing([1]), decode: () => ({ toJSON: () => undefined }), validate: value => value };
+    expect(await refreshData(source, { store, now: () => 2000 })).toMatchObject({ status: 'failed' });
+    expect(store.values.get(MANIFEST)).toBe(previous);
+  });
+
   it('rejects malformed generations and content hashes', async () => {
     const store = new MemoryStore();
     const base = { version: 1, source: 'list', hash: 'a'.repeat(64), checkedAt: 1 };
