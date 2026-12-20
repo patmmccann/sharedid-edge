@@ -799,6 +799,202 @@ test('with Lotame\'s real ID hosts, the _cc_id from Lotame\'s answer is server-s
   expect(kept?.days).toBeGreaterThan(268);
 });
 
+// Prebid.js's Criteo ID (criteoIdSystem) and Teads ID (teadsIdSystem) modules, loaded with ?criteo= and ?teads= (on, as
+// publishers configure them, or serverSet, with storage.serverSet). Their ID hosts are fixed in the modules
+// (gum.criteo.com, at.teads.tv), so these tests answer them from a stub in the browser (page.route): nothing goes to
+// Criteo or Teads. Both modules ask again on every page view and write their cookies from page script whenever they
+// get an answer: Criteo's cto_bidid and cto_bundle (390 days) on the root domain, Teads' _tfpvi (365 days) host-only.
+// reflect sets them again from the server, with restore. Neither vendor discloses the cookie it stores (Criteo
+// discloses cto_bundle only), so the bundle's storageControl blocks those cookies by default: the tests turn its
+// enforcement off (?storageControl=off), and a finding: test records the default. Local only: the live deployments
+// don't reflect these cookies. Only the site's own cookies count, never one a vendor's host sets for itself.
+const CRITEO = /^cto_(?:bidid|bundle)$/;
+const CRITEO_BID_ID = 'e2e-criteo-bidid-0001';
+const CRITEO_BUNDLE = 'e2e-criteo-bundle-0001';
+const TEADS = /^_tfpvi$/;
+const TEADS_ID = 'e2e-teads-viewer-id-0001';
+const LOCAL_VENDORS = 'local only: the live deployments don\'t reflect Criteo\'s or Teads\' cookies';
+const NEEDS_SERVER_SET = (pr: number): string =>
+  `needs the Prebid.js release that includes prebid/Prebid.js#${String(pr)} (storage.serverSet for this module); the pinned prebid.js rewrites unchanged cookies`;
+/** Whether the pinned prebid.js has the Criteo and Teads modules' storage.serverSet. Flip when it does. */
+const VENDOR_SERVER_SET = false;
+
+/** Answers gum.criteo.com with a fixed bidId and bundle; returns the `bundle` each request sent. */
+async function stubCriteo(page: Page): Promise<(string | null)[]> {
+  const sent: (string | null)[] = [];
+  await page.route(/^https:\/\/gum\.criteo\.com\//, async route => {
+    sent.push(new URL(route.request().url()).searchParams.get('bundle'));
+    const origin = (await route.request().allHeaders())['origin'] ?? '';
+    await route.fulfill({
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' },
+      body: JSON.stringify({ bidId: CRITEO_BID_ID, bundle: CRITEO_BUNDLE })
+    });
+  });
+  return sent;
+}
+
+/** Answers at.teads.tv with a fixed ID; returns the `tfpvi` each request sent. */
+async function stubTeads(page: Page): Promise<(string | null)[]> {
+  const sent: (string | null)[] = [];
+  await page.route(/^https:\/\/at\.teads\.tv\//, async route => {
+    sent.push(new URL(route.request().url()).searchParams.get('tfpvi'));
+    const origin = (await route.request().allHeaders())['origin'] ?? '*';
+    await route.fulfill({ status: 200, headers: { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': origin }, body: TEADS_ID });
+  });
+  return sent;
+}
+
+/**
+ * The site's cookies of that name: on the page's host or a parent domain of it, never on a vendor's own host, nor on a
+ * bare top-level domain. The Criteo module tries each level of the host from the top (`.test`, then `.sharedid.test`)
+ * and keeps the first that reads back. Browsers refuse a public suffix such as `.com`, but WebKit here accepts `.test`,
+ * which isn't on the public suffix list, so it holds a copy there too; a real site never gets one.
+ */
+async function siteCookies(page: Page, context: BrowserContext, name: string): Promise<Cookie[]> {
+  const host = new URL(page.url()).hostname;
+  const site = (domain: string): boolean => {
+    const bare = domain.replace(/^\./, '');
+    return bare === host || (bare.includes('.') && host.endsWith(`.${bare}`));
+  };
+  return (await context.cookies()).filter(c => c.name === name && site(c.domain));
+}
+
+async function siteCookie(page: Page, context: BrowserContext, name: string): Promise<{ value: string; domain: string; days: number } | undefined> {
+  const found = await siteCookies(page, context, name);
+  expect(found.length).toBeLessThanOrEqual(1);
+  const [only] = found;
+  return only === undefined ? undefined : { value: only.value, domain: only.domain, days: (only.expires - Date.now() / 1000) / DAY };
+}
+
+/** The names of this page view's page-script writes to the cookies matching `names` (deletions left out). */
+async function vendorWrites(page: Page, names: RegExp): Promise<string[]> {
+  return [...new Set((await cookieWrites(page)).filter(write => !write.deletion && names.test(write.name)).map(write => write.name))].sort();
+}
+
+/** Loads the page and waits for the sync and for a vendor's answer to have been written. */
+async function visitWithVendor(page: Page, path: string): Promise<Response> {
+  const sync = page.waitForResponse(response => new URL(response.url()).pathname === `${SID}/sync`, { timeout: 15_000 });
+  await visitWithUnifiedId(page, path);
+  return sync;
+}
+
+function setsCookie(response: Response, name: string, value: string): Promise<boolean> {
+  return response.headerValues('set-cookie').then(lines => lines.some(line => line.startsWith(`${name}=${value};`)));
+}
+
+test('Criteo\'s cto_bidid and cto_bundle are server-set for 390 days on the cookie domain', async ({ page, context }) => {
+  test.skip(LIVE, LOCAL_VENDORS);
+  const sent = await stubCriteo(page);
+  await recordCookieWrites(page, CRITEO);
+  const path = '/?criteo=on&storageControl=off';
+  // First visit: the module asks Criteo (no bundle yet) and writes both cookies from page script.
+  await visitWithVendor(page, path);
+  expect(sent).toEqual([null]);
+  expect(await vendorWrites(page, CRITEO)).toEqual(['cto_bidid', 'cto_bundle']);
+  // Next page view: the pixel call carries both and the worker sets them for 390 days, on the cookie domain.
+  const response = await visitWithVendor(page, path);
+  expect(sent).toEqual([null, CRITEO_BUNDLE]);
+  expect(await setsCookie(response, 'cto_bidid', CRITEO_BID_ID)).toBe(true);
+  expect(await setsCookie(response, 'cto_bundle', CRITEO_BUNDLE)).toBe(true);
+  for (const [name, value] of [['cto_bidid', CRITEO_BID_ID], ['cto_bundle', CRITEO_BUNDLE]] as const) {
+    const kept = await siteCookie(page, context, name);
+    expect(kept?.value).toBe(value);
+    expect(kept?.domain).toBe(`.${String(COOKIE_DOMAIN)}`);
+    expect(kept?.days).toBeGreaterThan(388);
+  }
+});
+
+test('Teads\' host-only _tfpvi is server-set for 365 days', async ({ page, context }) => {
+  test.skip(LIVE, LOCAL_VENDORS);
+  const sent = await stubTeads(page);
+  await recordCookieWrites(page, TEADS);
+  const path = '/?teads=on&storageControl=off';
+  await visitWithVendor(page, path);
+  expect(sent).toEqual(['']);
+  expect(await vendorWrites(page, TEADS)).toEqual(['_tfpvi']);
+  const response = await visitWithVendor(page, path);
+  expect(sent).toEqual(['', TEADS_ID]);
+  expect(await setsCookie(response, '_tfpvi', TEADS_ID)).toBe(true);
+  const kept = await siteCookie(page, context, '_tfpvi');
+  expect(kept?.value).toBe(TEADS_ID);
+  expect(kept?.domain).toBe(new URL(page.url()).hostname);
+  expect(kept?.days).toBeGreaterThan(363);
+});
+
+for (const [vendor, path, names, cookies] of [
+  ['Criteo', '/?criteo=on&storageControl=off', CRITEO, [['cto_bidid', CRITEO_BID_ID], ['cto_bundle', CRITEO_BUNDLE]]],
+  ['Teads', '/?teads=on&storageControl=off', TEADS, [['_tfpvi', TEADS_ID]]]
+] as const) {
+  test(`a deleted ${cookies.map(([name]) => name).join(' and ')} comes back from the keeper on the pixel call (${vendor})`, async ({ page, context }) => {
+    test.skip(LIVE, LOCAL_VENDORS);
+    await (vendor === 'Criteo' ? stubCriteo(page) : stubTeads(page));
+    await recordCookieWrites(page, names);
+    await visitWithVendor(page, path);
+    await visitWithVendor(page, path);
+    // Safari's cap on a script-set cookie, or a cleaner that leaves the HttpOnly keeper.
+    for (const [name] of cookies) {
+      const kept = await siteCookie(page, context, name);
+      await context.clearCookies({ name, ...(kept === undefined ? {} : { domain: kept.domain }) });
+    }
+    const response = await visitWithVendor(page, path);
+    for (const [name, value] of cookies) {
+      expect(await setsCookie(response, name, value)).toBe(true);
+      const restored = await siteCookie(page, context, name);
+      expect(restored?.value).toBe(value);
+    }
+  });
+}
+
+for (const [vendor, possessive, pr, sentOf, stub, names, cookies] of [
+  ['Criteo', 'Criteo\'s', 16605, CRITEO_BUNDLE, stubCriteo, CRITEO, ['cto_bidid', 'cto_bundle']],
+  ['Teads', 'Teads\'', 16606, TEADS_ID, stubTeads, TEADS, ['_tfpvi']]
+] as const) {
+  const param = vendor === 'Criteo' ? 'criteo' : 'teads';
+  for (const serverSet of [true, false]) {
+    test(serverSet
+      ? `with storage.serverSet, ${possessive} refresh with an unchanged value doesn't write ${cookies.join(' or ')} from page script`
+      : `without storage.serverSet, ${possessive} refresh writes the unchanged ${cookies.join(' and ')} from page script again`, async ({ page, context }) => {
+      test.skip(LIVE, LOCAL_VENDORS);
+      test.skip(serverSet && !VENDOR_SERVER_SET, NEEDS_SERVER_SET(pr));
+      const path = `/?${param}=${serverSet ? 'serverSet' : 'on'}&storageControl=off`;
+      const sent = await stub(page);
+      await recordCookieWrites(page, names);
+      await visitWithVendor(page, path);
+      expect(await vendorWrites(page, names)).toEqual([...cookies]);
+      // Next page view: the module asks again with the stored value and gets the same answer.
+      await visitWithVendor(page, path);
+      expect(sent.at(-1)).toBe(sentOf);
+      expect(sent).toHaveLength(2);
+      // A third, now that the worker has set them: the module asks again and gets the same answer.
+      await visitWithVendor(page, path);
+      expect(sent).toHaveLength(3);
+      if (serverSet) {
+        // Not written from page script: they keep the server's expiry.
+        expect(await vendorWrites(page, names)).toEqual([]);
+        for (const name of cookies) expect((await siteCookie(page, context, name))?.days).toBeGreaterThan(363);
+      } else {
+        // Every page view writes them from page script again (7 days at most in Safari) until the next pixel call.
+        expect(await vendorWrites(page, names)).toEqual([...cookies]);
+      }
+    });
+  }
+}
+
+test('finding: with storageControl\'s default enforcement, Criteo\'s cto_bidid and Teads\' _tfpvi aren\'t stored as cookies', async ({ page, context }) => {
+  test.skip(LIVE, LOCAL_VENDORS);
+  const criteo = await stubCriteo(page);
+  const teads = await stubTeads(page);
+  await visitWithVendor(page, '/?criteo=on&teads=on');
+  await visitWithVendor(page, '/?criteo=on&teads=on');
+  expect(criteo.length).toBeGreaterThan(0);
+  expect(teads.length).toBeGreaterThan(0);
+  // Criteo discloses cto_bundle (as a cookie and in local storage), not cto_bidid; Teads discloses nothing.
+  expect((await siteCookie(page, context, 'cto_bundle'))?.value).toBe(CRITEO_BUNDLE);
+  expect(await siteCookie(page, context, 'cto_bidid')).toBeUndefined();
+  expect(await siteCookie(page, context, '_tfpvi')).toBeUndefined();
+});
+
 // The clickid module: a landing page's click ID, from Prebid.js's pixel call's Referer, kept in a server-set cookie.
 test('a landing page\'s gclid is kept in a server-set _sid_gclid for 90 days, readable by page script', async ({ page, context, sid }) => {
   const gclid = `e2e-${String(Date.now())}_Test.x`;

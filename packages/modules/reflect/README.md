@@ -17,6 +17,8 @@ The module never changes, returns or logs the values. It only sets cookies, and 
 - [Make Prebid.js's Unified ID sticky and server-set](#make-prebidjss-unified-id-sticky-and-server-set)
 - [Make LiveIntent's first-party ID sticky](#make-liveintents-first-party-id-sticky)
 - [Make Lotame's Panorama ID sticky](#make-lotames-panorama-id-sticky)
+- [Make Criteo's ID sticky](#make-criteos-id-sticky)
+- [Make Teads' ID sticky](#make-teads-id-sticky)
 - [Duplicates](#duplicates)
 - [Restore Google Analytics and Ads cookies after Safari deletes them (`_ga`, `_gcl_aw`, `_gcl_au`)](#restore-google-analytics-and-ads-cookies-after-safari-deletes-them-_ga-_gcl_aw-_gcl_au)
 - [The keeper cookie](#the-keeper-cookie)
@@ -351,6 +353,89 @@ Only set `serverSet` when the worker really reflects `pbjs-unifiedid`: with the 
 - **After the Panorama ID expires** (`panoramaId_expiry` in local storage, a Unix time in milliseconds): the module's request to Lotame carries `fp=` with your `_cc_id`, and `_cc_id` keeps its 270-day expiry. A page-script write would reset it to the module's own 9 months, and to 7 days in Safari.
 
 The [browser tests](../../../e2e/AGENTS.md) check this with Prebid.js 11.60.0 and Lotame's hosts answered by a stub, in Chromium, Firefox and WebKit. They check that the unchanged `_cc_id` isn't written from page script when the module asks again (and is, without `serverSet`), and that a deleted `_cc_id` comes back from the keeper. On the live test deployments, which reflect `_cc_id` as above, they check against Lotame's real ID hosts that the profile ID Lotame gives is set from the server for 270 days, and that a deleted `_cc_id` comes back with it. The test page loads the module only with `?lotame=on`.
+
+## Make Criteo's ID sticky
+
+**The problem.** Prebid.js's [Criteo ID module](https://docs.prebid.org/dev-docs/modules/userid-submodules/criteo.html) (`criteoIdSystem`) keeps two first-party cookies, written with `document.cookie` on your root domain (`.example.com`) for 390 days: `cto_bidid`, the Criteo ID bidders receive, and `cto_bundle`, which the module sends back to Criteo on every page view so Criteo can recognise the browser. In Safari, without Criteo's third-party cookie, `cto_bundle` is all there is to go on. Safari caps both at 7 days, along with the copies the module keeps in local storage. A visitor who comes back after 8 days has neither, and gets a new Criteo ID.
+
+**The fix.** Have the worker set both cookies from your own domain on Prebid.js's pixel call:
+
+```json
+{
+  "reflect": {
+    "cookies": [
+      { "name": "cto_bidid", "maxAgeDays": 390, "httpOnly": false, "restore": true },
+      { "name": "cto_bundle", "maxAgeDays": 390, "httpOnly": false, "restore": true }
+    ]
+  }
+}
+```
+
+And, once your Prebid.js has it, tell the module a server keeps them:
+
+```js
+{
+  name: 'criteo',
+  storage: { type: 'cookie&html5', name: 'criteoId', serverSet: true }
+}
+```
+
+- **No `domain`:** the cookies get `SID_COOKIE_DOMAIN`'s domain, which is where the module writes them (the registrable domain) when `SID_COOKIE_DOMAIN` is your registrable domain, as Prebid.js needs for SharedID. Check that there's one `cto_bidid` and one `cto_bundle` in the developer tools, each with a Domain of `.example.com`.
+- **`maxAgeDays: 390`:** the module's own lifetime.
+- **`httpOnly: false`:** the module reads both from script.
+- **`restore: true`:** if they're deleted, the next pixel call sets the saved values again from the [keeper](#the-keeper-cookie). The module reads `cto_bundle` when the page loads, before the pixel call, so on that page view it falls back to its local storage copy, or asks Criteo without one; what Criteo answers is written from script and wins (the default `prefer`).
+- **`serverSet: true`** (the Prebid.js release that includes prebid/Prebid.js#16605; pending): when Criteo returns the `cto_bidid` and `cto_bundle` the cookies already hold, the module doesn't write them from script again, so the server's expiry stands. A different value is still written, and a missing ID still deletes `cto_bidid`. Without the flag (and in Prebid.js releases without it), the module rewrites both from script on every page view, which makes them script-set (capped at 7 days in Safari) until the next pixel call sets them from the server again. **Set it only with `reflect` on both cookies:** with the flag on, script no longer renews an unchanged cookie, so its lifetime depends on the server.
+- **`storage` is needed for `serverSet`, and the module then manages it.** Criteo asks publishers not to configure `storage` for this module, since the User ID module would cache the ID and skip Criteo's call on later page views. With `serverSet`, the User ID module keeps no copy and the module still calls Criteo on every page view. `storage.name` must be a name the module doesn't use itself (`criteoId`, not `cto_bidid`).
+- **It helps only while Criteo answers with the same values.** The module writes whatever Criteo returns; if Criteo returns a new `cto_bundle` on each call, it's written from script on every page view, with or without the flag, and only the next pixel call makes it server-set again. Check this on your own site: the **Verify** steps below show it.
+- **Prebid.js's `storageControl` module blocks `cto_bidid`.** Criteo discloses `cto_bundle` (as a cookie and in local storage) but not `cto_bidid`, so with `storageControl` at its default (`strict`) enforcement the module can't store `cto_bidid` at all, and only `cto_bundle` is kept. That doesn't stop `reflect` from keeping `cto_bundle`.
+
+**Verify.** Load three pages, then in the developer tools:
+
+- **Network:** from the second page view on, each `/_sid/sync` response has `Set-Cookie: cto_bidid=…` and `Set-Cookie: cto_bundle=…`, each `; Max-Age=33696000; Expires=…; Path=/; Domain=example.com; SameSite=Lax; Secure`, with the values the request's `Cookie` header carried. The module's request to `gum.criteo.com` carries `bundle=` with your `cto_bundle`; compare the `bundle` in Criteo's answer with it.
+- **Application (Storage in Safari), Cookies:** one `cto_bidid` and one `cto_bundle`, their **Expires** 390 days out. With `serverSet`, that stays so after Criteo's answer on the third page view; a page-script write would show the expiry counted from that write, and in Safari 7 days.
+
+The [browser tests](../../../e2e/AGENTS.md) check this with Criteo's host answered by a stub, in Chromium, Firefox and WebKit: both cookies are set from the server for 390 days on the cookie domain, deleted ones come back from the keeper, and without `serverSet` the module writes them from page script on every page view. The test that `serverSet` stops those writes waits for a Prebid.js release with the flag. The test page loads the module only with `?criteo=on` (or `?criteo=serverSet`).
+
+## Make Teads' ID sticky
+
+**The problem.** Prebid.js's [Teads ID module](https://docs.prebid.org/dev-docs/modules/userid-submodules/teads.html) (`teadsIdSystem`) keeps its ID in the first-party cookie `_tfpvi`, written with `document.cookie`, **host-only** (`www.example.com`, no `Domain`), for 365 days. On every page view it sends `_tfpvi` to Teads (`at.teads.tv`) and writes back the ID Teads returns. Safari caps it at 7 days; a visitor who comes back after 8 days has no `_tfpvi`, and gets a new Teads ID.
+
+**The fix.** Have the worker set `_tfpvi` from your own host on Prebid.js's pixel call:
+
+```json
+{
+  "reflect": {
+    "cookies": [
+      { "name": "_tfpvi", "maxAgeDays": 365, "domain": "host-only", "httpOnly": false, "restore": true }
+    ]
+  }
+}
+```
+
+And, once your Prebid.js has it, tell the module a server keeps it:
+
+```js
+{
+  name: 'teadsId',
+  params: { pubId: 1234 },
+  storage: { type: 'cookie', name: 'teadsId', serverSet: true }
+}
+```
+
+- **`domain: "host-only"`:** the module writes `_tfpvi` without a `Domain`, so the worker must too, or the browser keeps two copies (see [Duplicates](#duplicates)). This also means the worker must answer on the same host as the page.
+- **`maxAgeDays: 365`:** the module's own year.
+- **`httpOnly: false`:** the module reads `_tfpvi` from script.
+- **`restore: true`:** if `_tfpvi` is deleted, the next pixel call sets the saved value again from the [keeper](#the-keeper-cookie). The module reads `_tfpvi` when the page loads, before the pixel call, so on that page view it asks Teads without one; what Teads answers is written from script and wins (the default `prefer`).
+- **`serverSet: true`** (the Prebid.js release that includes prebid/Prebid.js#16606; pending): when Teads returns the ID `_tfpvi` already holds, the module doesn't write it from script again, so the server's expiry stands. A different ID is still written, and an empty answer still deletes the cookie. Without the flag (and in Prebid.js releases without it), every page view rewrites `_tfpvi` from script, which makes it script-set (capped at 7 days in Safari) until the next pixel call sets it from the server again. **Set it only with `reflect` on `_tfpvi`:** with the flag on, script no longer renews an unchanged `_tfpvi`, so its lifetime depends on the server.
+- **`storage` is needed for `serverSet`, and the module then manages it:** the User ID module keeps no copy, and the module still asks Teads on every page view. `storage.name` must be a name the module doesn't use itself (`teadsId`, not `_tfpvi`).
+- **Prebid.js's `storageControl` module blocks `_tfpvi`.** Teads' device storage disclosure lists nothing, so with `storageControl` at its default (`strict`) enforcement the module can't store `_tfpvi` at all, and there's nothing to reflect.
+
+**Verify.** Load three pages, then in the developer tools:
+
+- **Network:** from the second page view on, each `/_sid/sync` response has `Set-Cookie: _tfpvi=…; Max-Age=31536000; Expires=…; Path=/; SameSite=Lax; Secure`, with no `Domain`, and the value the request's `Cookie` header carried. The module's request to `at.teads.tv` carries `tfpvi=` with your `_tfpvi`.
+- **Application (Storage in Safari), Cookies:** one `_tfpvi`, on your page's host, its **Expires** 365 days out. With `serverSet`, that stays so after Teads' answer on the third page view.
+
+The [browser tests](../../../e2e/AGENTS.md) check this with Teads' host answered by a stub, in Chromium, Firefox and WebKit: `_tfpvi` is set from the server for 365 days, host-only, a deleted one comes back from the keeper, and without `serverSet` the module writes it from page script on every page view. The test that `serverSet` stops those writes waits for a Prebid.js release with the flag. The test page loads the module only with `?teads=on` (or `?teads=serverSet`).
 
 ## Duplicates
 
