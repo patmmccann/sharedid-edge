@@ -12,6 +12,10 @@
  *
  * Publisher TC segment layout: SegmentType 0-2 (3 for this segment), PubPurposesConsent 3-26,
  * PubPurposesLITransparency 27-50, NumCustomPurposes 51-56, then two bits per custom purpose.
+ *
+ * The TCF v2 string format is a core string, a DisclosedVendors segment and an optional publisher TC segment, so a
+ * string with more than one publisher TC segment isn't a valid TC string. Decoders disagree on which copy counts, so
+ * such a string is rejected rather than read.
  */
 export interface TcfConsents {
   readonly version: number;
@@ -47,7 +51,8 @@ const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 /**
  * The consents in a TC string, or undefined if it isn't a complete TCF v2 TC string. The core segment must run to the
  * end of its publisher restrictions, and a publisher TC segment to the end of its custom purposes: a truncated string
- * fails closed rather than authorising storage.
+ * fails closed rather than authorising storage. So does a string with more than one publisher TC segment, even
+ * identical ones.
  */
 export function decodeTcf(tcString: string): TcfConsents | undefined {
   if (tcString.length > MAX_LENGTH) return undefined;
@@ -68,6 +73,7 @@ export function decodeTcf(tcString: string): TcfConsents | undefined {
     const bits = toBits(segment);
     if (bits === undefined || bits.length < 3) return undefined;
     if (readInt(bits, 0, 3) !== PUBLISHER_SEGMENT_TYPE) continue;
+    if (publisherPurposeConsents !== undefined) return undefined;
     // SegmentType, consents, legitimate interests, NumCustomPurposes (6 bits), then two bits per custom purpose.
     const fixed = PUBLISHER_LI_OFFSET + PURPOSES_LENGTH + 6;
     if (bits.length < fixed || bits.length < fixed + 2 * readInt(bits, fixed - 6, 6)) return undefined;

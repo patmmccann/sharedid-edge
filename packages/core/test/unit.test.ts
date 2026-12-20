@@ -244,6 +244,16 @@ describe('decodeTcf', () => {
   it('skips other segments, such as disclosed vendors', () => {
     expect(decodeTcf(`${tcString([1])}.IFoEUQQgAIQwgIwQABAEAAAAOIAACAIAAAAQAIAgEAACEAAAAAgAQBAAAAAAAGBAAgAAAAAAAFAAECAAAgAAQARAEQAAAAAJAAIAAgAAAYQEAAAQmAgBC3ZAYzUw`)?.publisherPurposeConsents).toBeUndefined();
   });
+  it('rejects a string with more than one publisher TC segment, in either order and when identical', () => {
+    const [core = '', grant = ''] = tcString([1, 2], { publisher: [1, 2] }).split('.');
+    const [, deny = ''] = tcString([1, 2], { publisher: [] }).split('.');
+    const disclosed = 'IFoEUQQgAIQwgIwQABAEAAAAOIAACAIAAAAQAIAgEAACEAAAAAgAQBAAAAAAAGBAAgAAAAAAAFAAECAAAgAAQARAEQAAAAAJAAIAAgAAAYQEAAAQmAgBC3ZAYzUw';
+    expect(decodeTcf(`${core}.${grant}`)?.publisherPurposeConsents?.has(1)).toBe(true);
+    expect(decodeTcf(`${core}.${disclosed}.${grant}`)?.publisherPurposeConsents?.has(1)).toBe(true);
+    for (const repeated of [`${grant}.${deny}`, `${deny}.${grant}`, `${grant}.${grant}`, `${grant}.${disclosed}.${deny}`]) {
+      expect(decodeTcf(`${core}.${repeated}`)).toBeUndefined();
+    }
+  });
   it('reads special feature opt-ins', () => {
     expect([...(decodeTcf(tcString([1], { specialFeatures: [1, 12] }))?.specialFeatureOptIns ?? [])]).toEqual([1, 12]);
     expect(decodeTcf(tcString([1]))?.specialFeatureOptIns.size).toBe(0);
@@ -308,6 +318,14 @@ describe('storageDecision', () => {
   it('denies storage with Global Privacy Control, whatever the TC string says', () => {
     expect(storageDecision(publisherMode, consent('', { gpc: true }))).toEqual(denied('gpc'));
     expect(storageDecision(publisherMode, consent(`gdpr=1&gdpr_consent=${publisherTc([1, 2])}`, { gpc: true }))).toEqual(denied('gpc'));
+  });
+  it('denies storage when the TC string has more than one publisher TC segment, whichever grants', () => {
+    const [core = '', grant = ''] = publisherTc([1, 2]).split('.');
+    const [, deny = ''] = publisherTc([]).split('.');
+    for (const segments of [`${grant}.${deny}`, `${deny}.${grant}`, `${grant}.${grant}`]) {
+      expect(storageDecision(publisherMode, consent(`gdpr=1&gdpr_consent=${core}.${segments}`))).toEqual(denied('tcf: invalid TC string'));
+      expect(storageDecision(publisherMode, consent(`gdpr=0&gdpr_consent=${core}.${segments}`))).toEqual(denied('tcf: invalid TC string'));
+    }
   });
   it('accepts legitimate interest for purposes 2-10, but not for purpose 1', () => {
     const tc = (consents: readonly number[], li: readonly number[]): string => tcString([], { publisher: consents, publisherLegitimateInterests: li });
