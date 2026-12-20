@@ -69,16 +69,31 @@ async function deleteBodies(store: SnapshotStore, name: string, hashes: readonly
   return failed;
 }
 
+/** The generation a run publishes: one past the manifest it read, or past any unreadable manifest's (by the clock). */
+function nextGeneration(manifest: Manifest | undefined, unreadable: boolean, now: number): number {
+  if (manifest !== undefined) return (manifest.generation ?? 0) + 1;
+  return unreadable ? Math.max(1, Math.trunc(now)) : 1;
+}
+
 export async function refreshData<T>(source: UpdateSource<T>, options: UpdateOptions): Promise<UpdateReport> {
   const name = sourceName(source.name);
-  const signal = AbortSignal.timeout(updateTimeout(options));
+  // A timer rather than AbortSignal.timeout, so it is cleared once the run settles.
+  const controller = new AbortController();
+  const timer = setTimeout(() => { controller.abort(new DOMException('Update timed out', 'TimeoutError')); }, updateTimeout(options));
+  const { signal } = controller;
   const now = options.now ?? Date.now;
   const { store } = options;
   const bounded = <R>(work: Promise<R>): Promise<R> => abortable(work, signal);
+  // A store with both methods publishes the manifest only over the exact version this run read.
+  const getVersioned = store.getVersioned?.bind(store);
+  const putIfVersion = store.putIfVersion?.bind(store);
+  const conditional = getVersioned !== undefined && putIfVersion !== undefined ? { getVersioned, putIfVersion } : undefined;
+  const current = manifestKey(name);
   try {
     // A storage read failure stops publication. An unreadable manifest (corrupt, partly written or from a newer
     // version) is treated as missing and republished, as is a missing or corrupt body.
-    const stored = await bounded(store.get(manifestKey(name)));
+    const read = conditional === undefined ? undefined : await bounded(conditional.getVersioned(current));
+    const stored = conditional === undefined ? await bounded(store.get(current)) : read?.value;
     let manifest: Manifest | undefined;
     try { manifest = stored === undefined ? undefined : parseManifest(stored, name); } catch {
       console.error(`${name}: unreadable snapshot manifest; republishing`);
@@ -101,34 +116,51 @@ export async function refreshData<T>(source: UpdateSource<T>, options: UpdateOpt
     if (download === undefined && (!previousValid || !sameVariant || manifest === undefined)) throw new TypeError('No snapshot to revalidate');
     const data = download === undefined ? undefined : await bounded(Promise.resolve(source.decode(download.bytes)));
     if (download !== undefined && data === undefined) throw new TypeError('Snapshot data must be JSON-serializable');
-    const raw = data === undefined ? undefined : JSON.stringify({ version: 1, data });
+    const json = data === undefined ? undefined : JSON.stringify(data);
+    const content = json === undefined ? manifest?.content : await sha256(json);
+    const changed = !previousValid || (json !== undefined && content !== manifest?.content);
+    const generation = nextGeneration(manifest, stored !== undefined && manifest === undefined, now());
+    // The generation inside the body gives every publication its own key: a body is never written again under the
+    // key of one that an earlier run superseded and may still be deleting.
+    const raw = json === undefined ? undefined : `{"version":1,"generation":${String(generation)},"data":${json}}`;
     if (raw !== undefined) decodeSnapshot(raw, source.validate);
-    const hash = raw === undefined ? manifest?.hash : await sha256(raw);
+    const hash = changed && raw !== undefined ? await sha256(raw) : manifest?.hash;
     if (hash === undefined) throw new TypeError('No snapshot hash');
     signal.throwIfAborted();
-    const changed = !previousValid || hash !== manifest?.hash;
     if (changed && raw !== undefined) await bounded(store.put(dataKey(name, hash), raw));
     // Bodies superseded on an earlier run are no longer referenced; only failed deletions are carried forward.
     const pending = await deleteBodies(store, name, (manifest?.superseded ?? []).filter(old => old !== hash && old !== manifest?.hash), bounded);
     const superseded = [...new Set([...(manifest !== undefined && manifest.hash !== hash ? [manifest.hash] : []), ...pending])].slice(0, MAX_SUPERSEDED);
     signal.throwIfAborted();
     const next: Manifest = {
-      version: 1, source: name, hash, checkedAt: now(), variant: source.variant ?? '1',
+      version: 1, source: name, hash, checkedAt: now(), variant: source.variant ?? '1', generation,
+      ...(content === undefined ? {} : { content }),
       ...(download === undefined ? manifest?.etag === undefined ? {} : { etag: manifest.etag } : download.etag === undefined ? {} : { etag: download.etag }),
       ...(download === undefined ? manifest?.url === undefined ? {} : { url: manifest.url } : download.url === undefined ? {} : { url: download.url }),
       ...(superseded.length === 0 ? {} : { superseded })
     };
-    await bounded(store.put(manifestKey(name), JSON.stringify(next)));
-    // Delete the replaced body only once the new manifest reads back, so a reader never loses its last-good data to
-    // this run. If it doesn't read back yet (eventually consistent KV) or the delete fails, the next run retries.
+    if (conditional !== undefined) {
+      // Another run published since this one read the manifest: its manifest stands, and this run fails.
+      if (!await bounded(conditional.putIfVersion(current, JSON.stringify(next), read?.version))) {
+        console.error(`${name}: snapshot manifest changed during the update; keeping the newer one`);
+        return { name, status: 'failed' };
+      }
+    } else {
+      await bounded(store.put(current, JSON.stringify(next)));
+    }
+    // Delete the replaced body only once this run's manifest is published: a conditional write that succeeded, or
+    // an unconditional one that reads back, so a reader never loses its last-good data to this run. If it doesn't
+    // read back yet (eventually consistent KV) or the delete fails, the next run retries.
     if (manifest !== undefined && manifest.hash !== hash) {
       try {
-        if ((await bounded(readManifest(store, name)))?.hash === hash) await deleteBodies(store, name, [manifest.hash], bounded);
+        if (conditional !== undefined || (await bounded(readManifest(store, name)))?.hash === hash) await deleteBodies(store, name, [manifest.hash], bounded);
       } catch { /* Published; the next run retries the deletion. */ }
     }
     return { name, status: changed ? 'updated' : 'unchanged' };
   } catch {
     return { name, status: 'failed' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -1,11 +1,28 @@
+/** A stored value and an opaque token for that exact write: an ETag, or a hash of the stored bytes. */
+export interface VersionedValue {
+  readonly value: string;
+  readonly version: string;
+}
+
 /**
  * A private deployment store. put replaces one key atomically; a failed write must not remove its previous value.
  * delete removes a superseded body; deleting a missing key succeeds.
+ *
+ * A store that can compare-and-swap implements both getVersioned and putIfVersion. The updater then publishes
+ * `current.json` only if it still holds the version the run read, so a write that completes after its run gave up
+ * can't replace a manifest that a later run published. Without them, publication is an unconditional put.
  */
 export interface SnapshotStore {
   get(key: string): Promise<string | undefined>;
   put(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
+  /** The value and its current version, or undefined when the key is missing. */
+  getVersioned?(key: string): Promise<VersionedValue | undefined>;
+  /**
+   * Writes only if the key still holds `version` or, when `version` is undefined, only if the key is missing.
+   * Resolves false, leaving the stored value alone, when that condition doesn't hold.
+   */
+  putIfVersion?(key: string, value: string, version: string | undefined): Promise<boolean>;
 }
 
 /** Checks and returns a snapshot's data, throwing on anything unsupported or malformed. */
@@ -28,6 +45,13 @@ export interface Manifest {
   readonly url?: string;
   /** Unreferenced body hashes whose deletion the next run retries, in case an earlier delete failed. */
   readonly superseded?: readonly string[];
+  /**
+   * Increases with every publication. A new body is written into the generation that publishes it, so no later
+   * publication reuses the key of a body an earlier run may still be deleting.
+   */
+  readonly generation?: number;
+  /** SHA-256 of the data's JSON alone: whether a download changed anything, whatever generation its body has. */
+  readonly content?: string;
 }
 
 /** A manifest up to this far ahead of a reader's clock is accepted (age 0): normal clock skew between hosts. */
@@ -82,7 +106,9 @@ export function parseManifest(raw: string, name: string): Manifest {
       !Number.isSafeInteger(value.checkedAt) || value.checkedAt < 0 ||
       ('variant' in value && typeof value.variant !== 'string') ||
       ('etag' in value && typeof value.etag !== 'string') || ('url' in value && typeof value.url !== 'string') ||
-      ('superseded' in value && !hashList(value.superseded))) {
+      ('superseded' in value && !hashList(value.superseded)) ||
+      ('generation' in value && !(typeof value.generation === 'number' && Number.isSafeInteger(value.generation) && value.generation > 0)) ||
+      ('content' in value && !(typeof value.content === 'string' && HASH.test(value.content)))) {
     throw new TypeError('Invalid snapshot manifest');
   }
   return {
@@ -90,7 +116,9 @@ export function parseManifest(raw: string, name: string): Manifest {
     ...('variant' in value && typeof value.variant === 'string' ? { variant: value.variant } : {}),
     ...('etag' in value && typeof value.etag === 'string' ? { etag: value.etag } : {}),
     ...('url' in value && typeof value.url === 'string' ? { url: value.url } : {}),
-    ...('superseded' in value && hashList(value.superseded) ? { superseded: [...value.superseded] } : {})
+    ...('superseded' in value && hashList(value.superseded) ? { superseded: [...value.superseded] } : {}),
+    ...('generation' in value && typeof value.generation === 'number' ? { generation: value.generation } : {}),
+    ...('content' in value && typeof value.content === 'string' ? { content: value.content } : {})
   };
 }
 

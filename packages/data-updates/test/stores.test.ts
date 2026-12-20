@@ -26,7 +26,7 @@ describe('platform storage', () => {
           if (value === undefined) {
             throw Object.assign(new Error('Missing object'), { name: canDistinguishMissing ? 'NoSuchKey' : 'AccessDenied' });
           }
-          return { Body: { transformToString: () => Promise.resolve(value) } };
+          return { Body: { transformToString: () => Promise.resolve(value) }, ETag: `"${String(value.length)}"` };
         }
         if (command instanceof DeleteObjectCommand) {
         if (command.input.Key !== undefined) values.delete(command.input.Key);
@@ -58,7 +58,7 @@ describe('platform storage', () => {
     expect(await store.get('missing')).toBeUndefined();
     await store.put('key', 'value');
     expect(await store.get('key')).toBe('value');
-    const r2 = r2Store({ get: key => Promise.resolve(kv.has(key) ? { text: () => Promise.resolve(kv.get(key) ?? '') } : null), put, delete: remove });
+    const r2 = r2Store({ get: key => Promise.resolve(kv.has(key) ? { httpEtag: '"etag"', text: () => Promise.resolve(kv.get(key) ?? '') } : null), put, delete: remove });
     expect(await r2.get('missing')).toBeUndefined();
     expect(await r2.get('key')).toBe('value');
     await r2.put('key', 'changed');

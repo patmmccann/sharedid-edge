@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { SnapshotStore, UpdateSource } from '../src/index.js';
+import type { SnapshotStore, UpdateSource, VersionedValue } from '../src/index.js';
 
 export class MemoryStore implements SnapshotStore {
   readonly values = new Map<string, string>();
@@ -19,4 +19,24 @@ export function listSource(): UpdateSource<readonly number[]> {
     download: vi.fn(() => Promise.resolve({ bytes: new TextEncoder().encode('[1,2]'), etag: 'first', url: 'https://data.example/list' })),
     decode: bytes => numbers(JSON.parse(new TextDecoder().decode(bytes)))
   };
+}
+
+/** A store with compare-and-swap whose version is the stored text, as S3's ETag is a digest of the object. */
+export class VersionedMemoryStore extends MemoryStore {
+  readonly getVersioned = vi.fn((key: string): Promise<VersionedValue | undefined> => {
+    const value = this.values.get(key);
+    return Promise.resolve(value === undefined ? undefined : { value, version: value });
+  });
+  readonly putIfVersion = vi.fn((key: string, value: string, version: string | undefined): Promise<boolean> => {
+    if (this.values.get(key) !== version) return Promise.resolve(false);
+    this.values.set(key, value);
+    return Promise.resolve(true);
+  });
+}
+
+/** A promise the test settles when it chooses: a storage request that the store completes late. */
+export function gate(): { readonly promise: Promise<void>; open(): void } {
+  let open = (): void => undefined;
+  const promise = new Promise<void>(resolve => { open = resolve; });
+  return { promise, open };
 }
