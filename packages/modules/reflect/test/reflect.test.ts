@@ -1,6 +1,6 @@
 import { createHandler, readConsent, resolveConfig, type ModuleContext, type ModuleCookie, type PayloadV1, type SharedIdEdgeHandler, type StorageDecision } from '@sharedid-edge/core';
 import { describe, expect, it } from 'vitest';
-import { cookieTimestamp, decodeKeeper, encodeKeeper, isReflectable, MAX_KEEPER_COOKIE_BYTES, rawCookieValue, reflectModule, reflectModuleConfig, RESERVED_COOKIE_NAMES } from '../src/index.js';
+import { cookieTimestamp, decodeKeeper, encodeKeeper, isOptOutMarker, isReflectable, MAX_KEEPER_COOKIE_BYTES, OPT_OUT_MARKER_COOKIES, rawCookieValue, reflectModule, reflectModuleConfig, RESERVED_COOKIE_NAMES } from '../src/index.js';
 
 // TC strings built with tcString() from packages/core/test/helpers.ts:
 // publisherTc([1, 2]): a publisher TC segment consenting to Purposes 1 and 2, so publisher-mode storage is allowed.
@@ -803,5 +803,85 @@ describe('the keeper in the handler', () => {
         try { reflectModuleConfig(config); } catch (error) { expect(String(error)).not.toMatch(/secret_cookie|_ga_backup/); }
       }
     });
+  });
+});
+
+describe('vendor opt-out markers', () => {
+  const pct = (value: unknown): string => encodeURIComponent(JSON.stringify(value));
+  const ID5_ID = pct({ universal_uid: 'ID5*abc', signature: 's' });
+  const ID5_OPTOUT = pct({ universal_uid: '0', signature: 's' });
+  const UID2_ID = pct({ advertising_token: 'A4AAAAs', refresh_token: 'r', identity_expires: 1, refresh_expires: 2 });
+  const UID2_OPTOUT = pct({ status: 'optout', identity_expires: 1, refresh_expires: 2 });
+
+  it('lists id5id and __uid_2', () => {
+    expect(OPT_OUT_MARKER_COOKIES).toEqual(['id5id', '__uid_2']);
+  });
+
+  it.each([
+    ['id5id', '0'],
+    ['id5id', ID5_OPTOUT],
+    ['id5id', pct({ universal_uid: 'ID5*abc', privacy: { id5_consent: false } })],
+    ['id5id', pct({ pbjs: { 173: { universal_uid: 'ID5*abc' }, 174: { universal_uid: '0' } } })],
+    ['id5id', '%7b%22universal_uid%22%3A%220%22%7D'],
+    ['__uid_2', UID2_OPTOUT],
+    ['__uid_2', '{"status":"optout"}']
+  ])('recognizes %s=%s as an opt-out', (name, value) => {
+    expect(isOptOutMarker(name, value)).toBe(true);
+  });
+
+  it.each([
+    ['id5id', ID5_ID],
+    ['id5id', '00'],
+    ['id5id', pct({ universal_uid: 0 })],
+    ['id5id', pct({ pbjs: { 173: { universal_uid: 'ID5*abc' } } })],
+    ['id5id', '%7B%E0%A4%A'],
+    ['id5id', `%7B${'a'.repeat(5000)}`],
+    ['__uid_2', UID2_ID],
+    ['__uid_2', '%7Bnot json'],
+    ['__uid_2', 'optout'],
+    ['uid1', '0'],
+    ['other', UID2_OPTOUT]
+  ])('doesn\'t take %s=%s for an opt-out', (name, value) => {
+    expect(isOptOutMarker(name, value)).toBe(false);
+  });
+
+  const ID5 = { name: 'id5id', maxAgeDays: 90, domain: 'example.com', restore: true };
+  const UID2 = { name: '__uid_2', maxAgeDays: 90, domain: 'example.com', restore: true };
+  const config = (keeper: Record<string, unknown> = {}, prefer = 'browser'): unknown => ({
+    reflect: { cookies: [{ ...ID5, prefer }, { ...UID2, prefer }, UID1], keeper }
+  });
+  const call = async (cookie: string, moduleConfig: unknown = config()): Promise<string[]> => {
+    const handler = createHandler({ config: resolveConfig({ SID_MODULES: 'reflect', SID_MODULE_CONFIG: JSON.stringify(moduleConfig) }), modules: [reflectModule] });
+    const response = await handler(new Request('https://www.example.com/_sid/v1', { headers: { Cookie: cookie } }));
+    return response.headers.getSetCookie().filter(c => !c.startsWith('_pubcid')).map(c => c.split(';')[0] ?? '');
+  };
+  const keeper = (values: Record<string, string>): string => b64url(JSON.stringify(values));
+
+  it('reflects and saves IDs in those cookies as before', async () => {
+    expect(await call(`id5id=${ID5_ID}; __uid_2=${UID2_ID}`)).toEqual([`id5id=${ID5_ID}`, `__uid_2=${UID2_ID}`, `_sid_keep=${keeper({ id5id: ID5_ID, __uid_2: UID2_ID })}`]);
+  });
+
+  it('neither reflects nor saves a marker, and drops the ID saved before it', async () => {
+    const saved = keeper({ id5id: ID5_ID, __uid_2: UID2_ID });
+    expect(await call(`id5id=0; __uid_2=${UID2_OPTOUT}; uid1=u; _sid_keep=${saved}`)).toEqual(['uid1=u', '_sid_keep=']);
+    expect(await call(`id5id=${ID5_OPTOUT}; _sid_keep=${keeper({ id5id: ID5_ID, __uid_2: UID2_ID })}`)).toEqual([`__uid_2=${UID2_ID}`, `_sid_keep=${keeper({ __uid_2: UID2_ID })}`]);
+  });
+
+  it('restores no saved ID over a marker, whatever prefer says', async () => {
+    const saved = keeper({ id5id: ID5_ID, __uid_2: UID2_ID });
+    expect(await call(`id5id=0; __uid_2=${UID2_OPTOUT}; _sid_keep=${saved}`, config({}, 'backup'))).toEqual(['_sid_keep=']);
+  });
+
+  it('reflects no ID sent next to a marker, in either order, and deletes neither copy', async () => {
+    expect(await call(`id5id=${ID5_ID}; id5id=0`)).toEqual([]);
+    expect(await call(`__uid_2=${UID2_OPTOUT}; __uid_2=${UID2_ID}`)).toEqual([]);
+  });
+
+  it('never restores a saved marker', async () => {
+    expect(await call(`_sid_keep=${keeper({ id5id: '0', __uid_2: UID2_ID })}`)).toEqual([`__uid_2=${UID2_ID}`, `_sid_keep=${keeper({ __uid_2: UID2_ID })}`]);
+  });
+
+  it('deletes the per-cookie backup of a cookie that now holds a marker', async () => {
+    expect(await call(`id5id=0; id5id_backup=${ID5_ID}`, config({ mode: 'per-cookie' }))).toEqual(['id5id_backup=']);
   });
 });

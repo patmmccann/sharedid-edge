@@ -1,0 +1,181 @@
+{
+  "$schema": "../case-file.schema.json",
+  "description": "The reflect module with vendor opt-out markers (SID_MODULES=reflect): id5id and __uid_2 are configured with domain example.com and restore: true. Their values here are what Prebid.js's ID5 module and the UID2 SDK write: encodeURIComponent(JSON.stringify(answer)). The ID5 ID is {universal_uid: \"ID5*conformance\", signature: \"s\"}, ID5's opt-out the same with universal_uid \"0\" (or a bare 0), the UID2 ID {advertising_token: \"A4AAAAconformance\", refresh_token: \"r\", identity_expires: 1, refresh_expires: 2} and UID2's opt-out {status: \"optout\", identity_expires: 1, refresh_expires: 2}. Keepers are base64url without padding of the JSON object of saved values, as each case name says. A cookie holding its owner's opt-out marker is never reflected or restored, and its saved value is dropped.",
+  "config": {
+    "SID_MODULES": "reflect",
+    "SID_MODULE_CONFIG": "{\"reflect\":{\"cookies\":[{\"name\":\"id5id\",\"maxAgeDays\":90,\"domain\":\"example.com\",\"restore\":true},{\"name\":\"__uid_2\",\"maxAgeDays\":90,\"domain\":\"example.com\",\"restore\":true}]}}"
+  },
+  "cases": [
+    {
+      "name": "id5id=0 is not reflected, and a keeper of {id5id: ID} is deleted rather than restored",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "cookie": "id5id=0; _sid_keep=eyJpZDVpZCI6IiU3QiUyMnVuaXZlcnNhbF91aWQlMjIlM0ElMjJJRDUqY29uZm9ybWFuY2UlMjIlMkMlMjJzaWduYXR1cmUlMjIlM0ElMjJzJTIyJTdEIn0"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "_pubcid"
+          },
+          {
+            "name": "_pubcid_sv"
+          },
+          {
+            "name": "_sid_keep",
+            "value": "",
+            "maxAge": 0,
+            "domain": ".example.com",
+            "httpOnly": true
+          }
+        ],
+        "onlyListedCookies": true,
+        "jsonIncludes": {
+          "ext": {
+            "modules": {
+              "reflect": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "an id5id holding ID5's opt-out answer is not reflected, and a keeper of {id5id: ID} is deleted",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "cookie": "id5id=%7B%22universal_uid%22%3A%220%22%2C%22signature%22%3A%22s%22%7D; _sid_keep=eyJpZDVpZCI6IiU3QiUyMnVuaXZlcnNhbF91aWQlMjIlM0ElMjJJRDUqY29uZm9ybWFuY2UlMjIlMkMlMjJzaWduYXR1cmUlMjIlM0ElMjJzJTIyJTdEIn0"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "_pubcid"
+          },
+          {
+            "name": "_pubcid_sv"
+          },
+          {
+            "name": "_sid_keep",
+            "value": "",
+            "maxAge": 0,
+            "domain": ".example.com",
+            "httpOnly": true
+          }
+        ],
+        "onlyListedCookies": true,
+        "jsonIncludes": {
+          "ext": {
+            "modules": {
+              "reflect": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a __uid_2 holding UID2's opt-out is not reflected, and a keeper of {__uid_2: ID} is deleted rather than restored",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "cookie": "__uid_2=%7B%22status%22%3A%22optout%22%2C%22identity_expires%22%3A1%2C%22refresh_expires%22%3A2%7D; _sid_keep=eyJfX3VpZF8yIjoiJTdCJTIyYWR2ZXJ0aXNpbmdfdG9rZW4lMjIlM0ElMjJBNEFBQUFjb25mb3JtYW5jZSUyMiUyQyUyMnJlZnJlc2hfdG9rZW4lMjIlM0ElMjJyJTIyJTJDJTIyaWRlbnRpdHlfZXhwaXJlcyUyMiUzQTElMkMlMjJyZWZyZXNoX2V4cGlyZXMlMjIlM0EyJTdEIn0"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "_pubcid"
+          },
+          {
+            "name": "_pubcid_sv"
+          },
+          {
+            "name": "_sid_keep",
+            "value": "",
+            "maxAge": 0,
+            "domain": ".example.com",
+            "httpOnly": true
+          }
+        ],
+        "onlyListedCookies": true,
+        "jsonIncludes": {
+          "ext": {
+            "modules": {
+              "reflect": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "an id5id ID sent next to id5id=0 is not reflected, and neither copy is deleted",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "cookie": "id5id=%7B%22universal_uid%22%3A%22ID5*conformance%22%2C%22signature%22%3A%22s%22%7D; id5id=0"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "_pubcid"
+          },
+          {
+            "name": "_pubcid_sv"
+          }
+        ],
+        "onlyListedCookies": true,
+        "jsonIncludes": {
+          "ext": {
+            "modules": {
+              "reflect": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a __uid_2 ID sent next to UID2's opt-out is not reflected, and neither copy is deleted",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "cookie": "__uid_2=%7B%22status%22%3A%22optout%22%2C%22identity_expires%22%3A1%2C%22refresh_expires%22%3A2%7D; __uid_2=%7B%22advertising_token%22%3A%22A4AAAAconformance%22%2C%22refresh_token%22%3A%22r%22%2C%22identity_expires%22%3A1%2C%22refresh_expires%22%3A2%7D"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "_pubcid"
+          },
+          {
+            "name": "_pubcid_sv"
+          }
+        ],
+        "onlyListedCookies": true,
+        "jsonIncludes": {
+          "ext": {
+            "modules": {
+              "reflect": {
+                "status": "empty"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
