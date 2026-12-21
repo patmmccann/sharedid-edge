@@ -2,7 +2,8 @@
 // the page (the demo, https://e2e.sharedid.dev/demo/, links to every live deployment's copy of this page).
 //
 // It reads only what the page itself can see, and on its own sends nothing to /_sid/* under automation, so the browser
-// tests, which count the page's requests, see only Prebid.js's:
+// tests, which count the page's requests, see only Prebid.js's. After an opt-out (_pubcid_optout, in a cookie or in
+// local storage, as Prebid.js reads it), it sends nothing to /_sid/* at all, for a person too:
 //
 //   - in the browser: Prebid.js's pixelUrl call (resource timing), the _pubcid cookie (document.cookie, and its expiry
 //     through the Cookie Store API where the browser has it), the id Prebid.js holds and the EIDs it adds to every bid
@@ -30,6 +31,18 @@
     var match = new RegExp('(?:^|;\\s*)' + name + '=([^;]*)').exec(document.cookie);
     return match ? match[1] : undefined;
   }
+
+  // Prebid.js's SharedID opt-out, in a cookie or local storage, as Prebid.js reads it. After it, nothing calls the worker:
+  // not Prebid.js, and not this panel.
+  function optedOut() {
+    if (readCookie('_pubcid_optout') !== undefined) return true;
+    try {
+      return window.localStorage.getItem('_pubcid_optout') !== null;
+    } catch (e) {
+      return false;
+    }
+  }
+  var OPTED_OUT = 'You opted out (_pubcid_optout, in a cookie or local storage), so nothing on this page calls the worker.';
 
   // Before Prebid.js runs: whether this browser already had an id from an earlier visit.
   var before = readCookie('_pubcid');
@@ -266,6 +279,10 @@
   };
 
   function workerChecks(cookieId) {
+    if (optedOut()) {
+      report('worker', 'info', 'What the worker says: not asked', [OPTED_OUT]);
+      return Promise.resolve(undefined);
+    }
     report('worker', 'pending', 'Asking the worker\u2026', []);
     return askWorker().then(function (answer) {
       var id = answer.body.sharedid;
@@ -537,6 +554,10 @@
   }
 
   function recover() {
+    if (optedOut()) {
+      report('recovery', 'info', 'The HttpOnly recovery copy: not checked', [OPTED_OUT]);
+      return Promise.resolve(undefined);
+    }
     var id = recoveryId;
     deleteCookie('_pubcid');
     var gone = readCookie('_pubcid') === undefined;
@@ -853,9 +874,8 @@
 
     wait(syncEntry, 15000).then(function (entry) {
       if (!entry) {
-        var optedOut = readCookie('_pubcid_optout') !== undefined;
         var consent = params.get('consent');
-        var why = optedOut ? 'You opted out (_pubcid_optout), so Prebid.js stores no ID.'
+        var why = optedOut() ? OPTED_OUT
           : consent === 'denied' ? 'This page view denies consent (?consent=denied), so Prebid.js stores no ID.' : '';
         report('sync', why ? 'info' : 'fail', 'Prebid.js didn\u2019t call ' + SID + '/sync', [why || 'No pixelUrl request within 15 seconds.']);
         ['cookie', 'same-id', 'eids', 'lifetime', 'worker', 'recovery', 'modules', 'id5', 'intentiq', 'reflect', 'liveintent', 'lotame', 'clickid', 'device', 'bot', 'eip'].forEach(function (name) {

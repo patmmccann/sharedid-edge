@@ -1026,6 +1026,15 @@ test('an opted-out user gets no id cookies from the endpoint', async ({ page, co
   expect(await cookie(context, '_pubcid_sv')).toBeUndefined();
 });
 
+test('after an opt-out in local storage only, neither Prebid.js nor the results panel calls the endpoint', async ({ page, sid }) => {
+  await page.addInitScript(() => { window.localStorage.setItem('_pubcid_optout', '1'); });
+  // ?checks=1: the panel would ask /_sid/v1 for a person; the opt-out stops it.
+  await page.goto(at('/?checks=1'));
+  await expect(page.locator('[data-check="sync"]')).toHaveAttribute('data-status', 'info', { timeout: 20_000 });
+  await expect(page.locator('[data-check="sync"]')).toContainText('You opted out');
+  expect(await sid.requests()).toEqual([]);
+});
+
 // The results panel a person sees on the page (site/public/results.js). Under automation it sends nothing of its own to
 // the endpoint, so the tests above see only Prebid.js's requests; ?checks=1 turns its /_sid/v1 checks on, as for a
 // person.
