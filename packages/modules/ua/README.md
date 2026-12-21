@@ -277,6 +277,7 @@ Device data isn't personal on its own, but high-entropy hints and models add to 
 **High-entropy fields** (full versions, `sua.platform.version`, `sua.architecture`, `sua.bitness`, `sua.model`, `osv`, `model`, and `ua`) are left out, and `sua.source` is then `1` (or `3`), when any of these apply:
 - the visitor sends Global Privacy Control (`Sec-GPC: 1`), or the request has `coppa=1`;
 - a `us_privacy` string opts out of sale (third character `Y`);
+- Google Consent Mode's `ad_user_data` denied (`gcm_ad_user_data=denied`, [Consent Mode](../../../docs/consent.md));
 - a TCF TC string is invalid;
 - GDPR applies (`gdpr=1`, or a visitor in the EU, the rest of the EEA, the UK or Turkey) and there's no TC string.
 
@@ -439,7 +440,7 @@ This package is Apache-2.0. It depends on:
 | `status` is `error` | `SID_MODULE_CONFIG.ua` has a key other than `ua` and `parser`, `ua` isn't `true` or `false`, or `parser` isn't `"isbot"` or `"bowser"`. Or `parser` is `"bowser"` and the bundle was built without Bowser: use the adapter's Bowser build (see [Full parsing with Bowser](#full-parsing-with-bowser)). |
 | `status` is `empty` in Safari or Firefox | They send no Client Hints, and with the default parser the module only checks their `User-Agent` for bots. Build with Bowser and set `"parser": "bowser"` for device data (see [Full parsing with Bowser](#full-parsing-with-bowser)). |
 | `status` is `empty` on AWS Lambda | The behaviour's origin request policy isn't `AllViewerExceptHostHeader` and doesn't forward `User-Agent` and the hints (see [above](#on-aws-lambda-behind-cloudfront)). |
-| `sua.source` is always `1` | The browser hasn't been asked for high-entropy hints (see [Getting high-entropy hints](#getting-high-entropy-hints)), or consent limits them: check `Sec-GPC`, `coppa`, `us_privacy`, `gdpr` and `gdpr_consent`. |
+| `sua.source` is always `1` | The browser hasn't been asked for high-entropy hints (see [Getting high-entropy hints](#getting-high-entropy-hints)), or consent limits them: check `Sec-GPC`, `coppa`, `us_privacy`, `gcm_ad_user_data`, `gdpr` and `gdpr_consent`. |
 | No `osv` for a Mac, or for Windows | The `User-Agent` freezes them (macOS `10.15.7`, `Windows NT 10.0`). With `Sec-CH-UA-Platform-Version`, Chromium sends the real version. |
 | An iPad is reported as a Mac | iPadOS asks for desktop sites with a Mac's `User-Agent`. |
 | Every request has the bot flag | The requests come from a tool such as `curl`, a test runner or a headless browser, which isbot counts as automated clients. Or a proxy in front of the worker replaces the `User-Agent`. |

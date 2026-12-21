@@ -82,6 +82,7 @@ The module never sends a truncated address. A truncated address looks real but p
 - Global Privacy Control (`Sec-GPC: 1`);
 - `coppa=1`;
 - a `us_privacy` string that opts out of sale (third character `Y`);
+- Google Consent Mode's `ad_user_data` denied (`gcm_ad_user_data=denied`, [Consent Mode](../../../docs/consent.md));
 - a TCF TC string that's invalid or doesn't opt in to **Special Feature 1** (use precise geolocation data);
 - GDPR applies (`gdpr=1`, or a visitor in the EU, the rest of the EEA, the UK or Turkey) and there's no TC string.
 
@@ -144,6 +145,6 @@ Exports:
 | Symptom | Cause |
 | --- | --- |
 | `ext.modules.ip` is missing | `ip` isn't in `SID_MODULES`. |
-| `status` is `empty` for everyone | On Node.js behind a proxy without `SID_TRUST_PROXY`, the address is the proxy's, which is still returned; `empty` means consent rules it out. Check the request's `gdpr`, `gdpr_consent`, `Sec-GPC`, `us_privacy` and `coppa`. EU visitors without a readable TC string get nothing: see the CMP note in [Consent and opt-out](../../../docs/consent.md). |
+| `status` is `empty` for everyone | On Node.js behind a proxy without `SID_TRUST_PROXY`, the address is the proxy's, which is still returned; `empty` means consent rules it out. Check the request's `gdpr`, `gdpr_consent`, `Sec-GPC`, `us_privacy`, `gcm_ad_user_data` and `coppa`. EU visitors without a readable TC string get nothing: see the CMP note in [Consent and opt-out](../../../docs/consent.md). |
 | The address is your load balancer's | Self-hosting behind a proxy: set `SID_TRUST_PROXY=true`, and make sure the proxy overwrites `X-Forwarded-For`. |
 | The page can't read `/_sid/v1` | It's on another origin: add that origin to `SID_ALLOWED_ORIGINS` and fetch with `credentials: 'include'`. |

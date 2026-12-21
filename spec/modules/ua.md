@@ -27,6 +27,7 @@ Name `ua`; no `purposes`, no `gvlid`. It runs only when listed in `SID_MODULES`,
 - **Consent:** high-entropy data (`sua.browsers` full versions, `sua.platform.version`, `sua.architecture`, `sua.bitness`, `sua.model`, `osv`, `model` and `ua`) is left out, and `sua.source` is then `1` or `3`, when:
   - the request has `Sec-GPC: 1`, or `coppa=1`;
   - the `us_privacy` string opts out of sale (its third character is `Y`);
+  - Google Consent Mode's `ad_user_data` is `denied` (see [Google Consent Mode](../SPEC.md#google-consent-mode));
   - there is a TC string that is invalid;
   - GDPR applies and there is no TC string.
 

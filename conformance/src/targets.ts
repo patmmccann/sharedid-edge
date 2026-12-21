@@ -430,7 +430,8 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Limitations>>> = {
     ...limited('module-ip.json', EMULATOR_IP, [
       'adds an IPv4 client address as device.ip',
       'adds an IPv6 client address as device.ipv6, in RFC 5952 form',
-      'sends the full address with opt-in to precise geolocation'
+      'sends the full address with opt-in to precise geolocation',
+      'sends the address when Google Consent Mode denies only ad_storage, analytics_storage or ad_personalization'
     ]),
     ...limited('module-ec.json', EMULATOR_EC, [
       'mints ts-ec from an IPv4 address',

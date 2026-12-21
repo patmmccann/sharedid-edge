@@ -167,7 +167,8 @@ Trusted Server's rules, applied to the signals SharedID Edge has.
 - Global Privacy Control (`Sec-GPC: 1`);
 - `coppa=1`;
 - a `us_privacy` string that opts out of sale (third character `Y`);
-- a TC string without consent for TCF **Purpose 1** in its core segment.
+- a TC string without consent for TCF **Purpose 1** in its core segment;
+- Google Consent Mode's `ad_storage` denied (`gcm_ad_storage=denied`, Purpose 1's counterpart; see [Consent Mode](../../../docs/consent.md)).
 
 **Fail closed:** nothing is set or returned, but an existing `ts-ec` is kept, when:
 - GDPR applies (see below) and there's no TC string;
@@ -175,7 +176,9 @@ Trusted Server's rules, applied to the signals SharedID Edge has.
 
 **Cookie but no EID:** with a TC string that consents to **Purpose 1** but not to **Purpose 4** (use profiles to select personalised advertising), `ts-ec` is set (or kept) as usual, but the EC isn't returned in `eids` or `ortb2.user.ext.eids`, so bidders don't get it. Trusted Server's `gate_eids_by_consent` does the same.
 
-**Allowed** otherwise: with a TC string that consents to Purposes 1 and 4, the cookie is set and the EID returned. Outside GDPR with no TC string, both are, as before.
+The same happens, wherever the visitor is and whatever the TC string says, when Google Consent Mode denies `ad_personalization` (Purpose 4's counterpart) or `ad_user_data` (`gcm_ad_personalization=denied`, `gcm_ad_user_data=denied`; see [Consent Mode](../../../docs/consent.md)).
+
+**Allowed** otherwise: with a TC string that consents to Purposes 1 and 4, the cookie is set and the EID returned. Outside GDPR with no TC string, both are.
 
 **Where GDPR applies.** The module uses SharedID Edge's own rule ([consent rules](../../../docs/consent.md)): GDPR applies when the request has `gdpr=1`, or, with no `gdpr` parameter, when the visitor is in one of these countries (core's `GDPR_COUNTRY_CODES`), or the platform reports an EU location:
 - the 27 EU member states;
@@ -242,8 +245,8 @@ Other exports:
 | --- | --- |
 | `ext.modules.ec` is missing | `ec` isn't in `SID_MODULES`. |
 | `ext.modules.ec.status` is `error` | `SID_MODULE_SECRETS` has no `ec.passphrase`, or it's under 32 bytes or a placeholder from documentation (see [Settings](#settings)), or `ec.domain` has a leading dot or isn't a domain. |
-| `status` is `empty` and no cookie is set | Consent rules it out (see above). Check the request's `gdpr`, `gdpr_consent`, `Sec-GPC`, `us_privacy` and `coppa`. Or the platform gave no client IP. |
+| `status` is `empty` and no cookie is set | Consent rules it out (see above). Check the request's `gdpr`, `gdpr_consent`, `Sec-GPC`, `us_privacy`, `gcm_ad_storage` and `coppa`. Or the platform gave no client IP. |
 | No EC (and no `_pubcid`) for visitors in the EU, the rest of the EEA, the UK or Turkey | GDPR applies to them, and there's no TC string. Pass the CMP's TC string (`gdpr_consent`, or the `euconsent-v2` cookie). |
-| `ts-ec` is set, but the EC isn't in the payload | The TC string consents to Purpose 1 but not Purpose 4. |
+| `ts-ec` is set, but the EC isn't in the payload | The TC string consents to Purpose 1 but not Purpose 4, or the request has `gcm_ad_personalization=denied` or `gcm_ad_user_data=denied`. |
 | The cookie isn't sent back on later requests | `Domain` doesn't match the page's host. Check `ec.domain`, and that `/_sid/*` is served on your own domain. |
 | Two visitors in one office share a prefix | Expected: they share an IP address. The suffix tells them apart. |

@@ -1,5 +1,5 @@
 import { isRecord, type SharedIdEdgeConfig } from './config.js';
-import { unreadableTcString, type ConsentContext, type ConsentSignal, type StorageDecision } from './consent.js';
+import { gcmDenial, unreadableTcString, type ConsentContext, type GcmSignal, type ConsentSignal, type StorageDecision } from './consent.js';
 import { checkForwarding, type ModuleFetch, type ModuleFetching, type ModuleForwarding } from './forwarding.js';
 import { trafficReport, type TrafficEntry, type TrafficReport } from './traffic.js';
 import type { EncryptedIp, EncryptedIpValue, Eid, ModuleReport, PlatformInfo } from './types.js';
@@ -34,9 +34,9 @@ export interface ModuleContext {
    */
   readonly autoCookieDomain?: string | undefined;
   /**
-   * Whether the worker may store the SharedID for this request: `{ allowed: false, reason }` on opt-out, GPC, COPPA or
-   * denied TCF consent, with the reason `X-SharedID-Status` gives. Modules that store or extend an identifier should
-   * follow it.
+   * Whether the worker may store the SharedID for this request: `{ allowed: false, reason }` on opt-out, GPC, COPPA,
+   * Google Consent Mode's `ad_storage` denied, a consent provider's denial or denied TCF consent, with the reason
+   * `X-SharedID-Status` gives. Modules that store or extend an identifier should follow it.
    */
   readonly storage: StorageDecision;
   /** This module's entry from `SID_MODULE_CONFIG`, or `{}`. Frozen all the way down: writing to it throws. */
@@ -468,14 +468,30 @@ function checkModuleCookie(cookie: ModuleCookie, config: SharedIdEdgeConfig): vo
 }
 
 /**
+ * The TCF purposes each Google Consent Mode signal stands for, after Google's mapping of a TC string to Consent Mode:
+ * `ad_storage` Purpose 1, `ad_user_data` Purpose 7 (Google also needs Purpose 1 for it, which is `ad_storage`'s
+ * here), `ad_personalization` Purposes 3 and 4.
+ */
+const GCM_PURPOSES: readonly (readonly [GcmSignal, readonly number[]])[] = [['ad_storage', [1]], ['ad_user_data', [7]], ['ad_personalization', [3, 4]]];
+
+/**
  * Why consent doesn't allow a module to run, or undefined if it does. When GDPR applies, a module without a `gvlid`
  * acts for the publisher: its declared purposes must all have publisher consent. A module with a `gvlid` acts for that
  * TCF vendor: it needs a TC string that can be read, the vendor's consent in the core segment, and consent there for
  * each of its declared purposes.
+ *
+ * Wherever the visitor is, Google Consent Mode's denials apply first: a module with a `gvlid` doesn't run when
+ * `ad_user_data` (it would send user data to the vendor) or `ad_personalization` (it adds the vendor's IDs) is denied,
+ * and any module doesn't run when a signal its declared purposes map to is denied, by Google's mapping of TCF purposes
+ * to Consent Mode (`GCM_PURPOSES`).
  */
 export function consentDenial(module: EdgeModule, consent: ConsentContext): string | undefined {
-  if (consent.gdprApplies !== true) return undefined;
   const purposes = module.purposes ?? [];
+  const signals = GCM_PURPOSES.filter(([, mapped]) => mapped.some(p => purposes.includes(p))).map(([signal]) => signal);
+  const vendor: readonly GcmSignal[] = module.gvlid === undefined ? [] : ['ad_user_data', 'ad_personalization'];
+  const denied = gcmDenial(consent, ...vendor, ...signals);
+  if (denied !== undefined) return denied;
+  if (consent.gdprApplies !== true) return undefined;
   if (module.gvlid !== undefined) {
     const { tcf } = consent;
     if (tcf === undefined) return consent.tcString === undefined ? 'tcf: GDPR applies and there is no TC string' : unreadableTcString();

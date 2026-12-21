@@ -340,6 +340,60 @@ for (const [scenario, gppString, gppSid] of [
   });
 }
 
+// Google Consent Mode: gcm.js sets gtag's consent defaults on the dataLayer (?gcm=<scenario>), Prebid.js's
+// consentManagementGcm reads them, and pixelConsent sends each signal to pixelUrl as gcm_<signal>. The page also has a
+// TCF CMP saying GDPR doesn't apply (?consent=notApplicable, so the sync starts with gdpr=0): with a consentManagement
+// holding only gcm, the bundle's consentManagementTcf takes the whole object for its own legacy configuration and waits
+// for a TCF CMP.
+const GCM_PARAMS = (adStorage: string, adUserData: string): [string, string][] => [
+  ['gdpr', '0'], ['gcm_ad_storage', adStorage], ['gcm_analytics_storage', 'granted'], ['gcm_ad_user_data', adUserData], ['gcm_ad_personalization', 'granted']
+];
+
+test('with pixelConsent and Google Consent Mode granted, the sync carries each gcm_ signal, and the ID is set', async ({ page, context, sid }) => {
+  const response = await visit(page, '/?consent=notApplicable&gcm=granted');
+  expect(syncParams(await onlySync(sid)).slice(1)).toEqual(GCM_PARAMS('granted', 'granted'));
+  expect(response.headers()['x-sharedid-status']).toBeUndefined();
+  const id = (await cookie(context, '_pubcid_sv'))?.value;
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  await expect.poll(() => pubcidInPrebid(page)).toBe(id);
+});
+
+test('with Google Consent Mode denying ad_user_data, the ID is set, but nothing goes to ID5 and the panel says Consent Mode ruled it out', async ({ page, context, sid }) => {
+  test.skip(!ID5, NO_ID5);
+  const { payload } = await visitWithWorker(page, '/?consent=notApplicable&gcm=adUserDataDenied&checks=1');
+  expect(syncParams(await onlySync(sid)).slice(1)).toEqual(GCM_PARAMS('granted', 'denied'));
+  expect((await cookie(context, '_pubcid_sv'))?.value).toMatch(/^[0-9a-f-]{36}$/);
+  expect(id5Eid(payload)).toBeUndefined();
+  const report = payload.ext?.modules?.id5 as { readonly status?: string; readonly reason?: string } | undefined;
+  expect(report).toMatchObject({ status: 'skipped', reason: 'gcm: ad_user_data denied' });
+  expect(await cookie(context, ID5_COOKIE)).toBeUndefined();
+  await expect(page.locator('[data-check="id5"]')).toHaveAttribute('data-status', 'info');
+  await expect(page.locator('[data-check="id5"]')).toContainText('gcm: ad_user_data denied');
+});
+
+test('with Google Consent Mode denying ad_storage, Prebid.js doesn\'t sync, and a page\'s own /_sid/v1 call with it deletes the ID cookies', async ({ page, context, sid }) => {
+  // An earlier visit, before the denial, leaves the ID cookies.
+  await visit(page, '/?consent=notApplicable&gcm=granted');
+  expect((await cookie(context, '_pubcid_sv'))?.httpOnly).toBe(true);
+  sid.reset();
+
+  // Prebid.js's gcmControl denies the SharedID module device access, so it doesn't call pixelUrl.
+  await page.goto(at('/?consent=notApplicable&gcm=adStorageDenied'));
+  await expect.poll(() => page.evaluate(() => (window as unknown as { pbjs?: { getConsentMetadata?: () => { gcm?: unknown } } }).pbjs?.getConsentMetadata?.().gcm !== undefined)).toBe(true);
+  await page.waitForTimeout(1000);
+  expect((await sid.requests()).filter(r => r.path.startsWith(`${SID}/sync`))).toEqual([]);
+
+  // The endpoint honours the same signal on a call the page makes itself.
+  const answer = await page.evaluate(async path => {
+    const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+    return { status: response.headers.get('x-sharedid-status'), body: await response.json() as { sharedid?: string } };
+  }, `${SID}/v1?gdpr=0&gcm_ad_storage=denied`);
+  expect(answer.status).toBe('denied: gcm: ad_storage denied');
+  expect(answer.body.sharedid).toBeUndefined();
+  expect(await cookie(context, '_pubcid_sv')).toBeUndefined();
+  await expect.poll(() => cookie(context, '_pubcid')).toBeUndefined();
+});
+
 test('a capped or cleared script cookie is restored from the server-only copy', async ({ page, context, sid }) => {
   await visit(page);
   const first = (await cookie(context, '_pubcid'))?.value;

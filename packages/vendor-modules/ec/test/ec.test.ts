@@ -69,7 +69,7 @@ describe('ecDecision', () => {
     publisherPurposeLegitimateInterests: undefined
   });
   const consent = (overrides: Partial<ConsentContext> = {}): ConsentContext => ({
-    gdprApplies: undefined, tcString: undefined, tcf: undefined, usPrivacy: undefined, gppString: undefined, gppSid: undefined, gpc: false, coppa: false,
+    gdprApplies: undefined, tcString: undefined, tcf: undefined, usPrivacy: undefined, gppString: undefined, gppSid: undefined, gpc: false, coppa: false, gcm: {},
     ...overrides
   });
   it('allows without restrictions, or with TCF Purpose 1', () => {
@@ -97,6 +97,23 @@ describe('ecDecision', () => {
     expect(ecEidAllowed(consent({ gdprApplies: true }))).toBe(false);
     expect(ecEidAllowed(consent())).toBe(true);
     expect(ecEidAllowed(consent({ gdprApplies: false }))).toBe(true);
+  });
+  it('withdraws when Google Consent Mode denies ad_storage, even with Purpose 1; GPC and opt-out stay the reason first', () => {
+    const allowing = { gdprApplies: true, tcString: 'x', tcf: tcf([1, 4]) };
+    expect(ecDecision(consent({ gcm: { ad_storage: 'denied' } }), false)).toEqual({ allowed: false, reason: 'gcm: ad_storage denied', withdraw: true });
+    expect(ecDecision(consent({ ...allowing, gcm: { ad_storage: 'denied' } }), false)).toMatchObject({ reason: 'gcm: ad_storage denied', withdraw: true });
+    expect(ecDecision(consent({ gpc: true, gcm: { ad_storage: 'denied' } }), false)).toMatchObject({ reason: 'gpc' });
+    expect(ecDecision(consent({ gcm: { ad_storage: 'denied' } }), true)).toMatchObject({ reason: 'opt-out' });
+    expect(ecDecision(consent({ gcm: { ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' } }), false)).toEqual({ allowed: true });
+    expect(ecDecision(consent({ gdprApplies: true, gcm: { ad_storage: 'granted' } }), false)).toMatchObject({ allowed: false, withdraw: false });
+  });
+  it('returns no EID when Google Consent Mode denies ad_user_data or ad_personalization, and a grant lifts nothing', () => {
+    const allowing = { gdprApplies: true, tcString: 'x', tcf: tcf([1, 4]) };
+    expect(ecEidAllowed(consent({ ...allowing, gcm: { ad_user_data: 'denied' } }))).toBe(false);
+    expect(ecEidAllowed(consent({ ...allowing, gcm: { ad_personalization: 'denied' } }))).toBe(false);
+    expect(ecEidAllowed(consent({ gcm: { ad_personalization: 'denied' } }))).toBe(false);
+    expect(ecEidAllowed(consent({ ...allowing, gcm: { ad_user_data: 'granted', ad_personalization: 'granted', analytics_storage: 'denied' } }))).toBe(true);
+    expect(ecEidAllowed(consent({ gdprApplies: true, gcm: { ad_user_data: 'granted', ad_personalization: 'granted' } }))).toBe(false);
   });
 });
 

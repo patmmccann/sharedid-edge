@@ -4,6 +4,8 @@
 <script src="tcf.js"></script>
 <!-- GPP, with ?gpp=<name> only: gpp.js. -->
 <script src="gpp.js"></script>
+<!-- Google Consent Mode, with ?gcm=<name> only: gcm.js, which sets gtag's consent defaults on the dataLayer. -->
+<script src="gcm.js"></script>
 <!-- The results panel a person sees (results.js): before Prebid.js, so it knows whether _pubcid was already there. -->
 <script src="results.js"></script>
 <script>window.pbjs = window.pbjs || { que: [] };</script>
@@ -13,8 +15,10 @@
     var consentManagement = {};
     if (window.SID_E2E_TCF) consentManagement.gdpr = { cmpApi: 'static', consentData: { getTCData: window.SID_E2E_TCF } };
     if (window.SID_E2E_GPP) consentManagement.gpp = { cmpApi: 'static', consentData: window.SID_E2E_GPP };
-    // No consentManagement at all without a CMP (?consent=none and no ?gpp): an empty one would wait for a TCF CMP.
-    if (consentManagement.gdpr || consentManagement.gpp) pbjs.setConfig({ consentManagement: consentManagement });
+    // Consent Mode from the dataLayer, as on a page with gtag; gcmControl (in the bundle) enforces it in Prebid.js.
+    if (window.SID_E2E_GCM) consentManagement.gcm = { cmpApi: 'dataLayer' };
+    // No consentManagement at all without a CMP (?consent=none and no ?gpp or ?gcm): an empty one would wait for a TCF CMP.
+    if (consentManagement.gdpr || consentManagement.gpp || consentManagement.gcm) pbjs.setConfig({ consentManagement: consentManagement });
     // LiveIntent runs where GDPR doesn't apply on this page view (?consent=notApplicable or none): where it does,
     // LiveConnect stores and sends nothing, and never completes its User ID callback, so pbjs.getUserIdsAsync() wouldn't
     // resolve. ?liveIntent=on adds it anyway (a test checks that), ?liveIntent=off leaves it out.

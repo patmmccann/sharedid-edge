@@ -8,6 +8,7 @@ Name `ip`; no `purposes`, no `gvlid`, no settings. It runs only when listed in `
 - It returns **nothing** (status `empty`) when:
   - the request has `Sec-GPC: 1`, or `coppa=1`;
   - the `us_privacy` string opts out of sale (its third character is `Y`);
+  - Google Consent Mode's `ad_user_data` is `denied` (see [Google Consent Mode](../SPEC.md#google-consent-mode));
   - there is a TC string that is invalid or doesn't opt in to Special Feature 1 (use precise geolocation data);
   - GDPR applies and there is no TC string;
   - the platform has no client IP, or it isn't a valid address.

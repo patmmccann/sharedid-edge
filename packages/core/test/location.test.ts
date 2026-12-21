@@ -65,6 +65,7 @@ describe('preciseLocationDenial', () => {
     gppSid: undefined,
     gpc: false,
     coppa: false,
+    gcm: {},
     ...overrides
   });
 

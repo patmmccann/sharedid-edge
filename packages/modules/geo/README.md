@@ -124,6 +124,7 @@ TCF treats precise geolocation (within about 500 metres) as a special feature th
 **Precise fields** (`city`, `zip`, `lat`, `lon`) are sent **in full or not at all**. A rounded coordinate or a truncated postal code still looks real but is wrong, so they're never coarsened. They're left out when any of these apply, the same rules as the [`ip` module](../ip/README.md)'s address:
 - the visitor sends Global Privacy Control (`Sec-GPC: 1`), or the request has `coppa=1`;
 - a `us_privacy` string opts out of sale (third character `Y`);
+- Google Consent Mode's `ad_user_data` denied (`gcm_ad_user_data=denied`, [Consent Mode](../../../docs/consent.md));
 - a TCF TC string is invalid, or doesn't opt in to **Special Feature 1** (use precise geolocation data);
 - GDPR applies (`gdpr=1`, or a visitor in the EU, the rest of the EEA, the UK or Turkey) and there's no TC string.
 
@@ -206,7 +207,7 @@ Other exports: `ALPHA_3` (the whole table), `geoPrecision(config)` (settings par
 | `status` is `error` | `SID_MODULE_CONFIG.geo` has a key other than `precision`, or a value other than `"precise"` or `"coarse"`. |
 | `status` is `empty` on Cloudflare | Cloudflare had no location for the address (for example a Tor exit, `T1`). |
 | `status` is `empty` with the Node.js server | `SID_TRUST_PROXY` isn't set, or the visitor location headers managed transform is off. |
-| No `city`, `zip`, `lat` or `lon` | Consent rules them out (see [Consent](#consent)): check the request's `gdpr`, `gdpr_consent`, `Sec-GPC`, `us_privacy` and `coppa`, or `precision` is `"coarse"`. Cloudflare also doesn't know them for every address. |
+| No `city`, `zip`, `lat` or `lon` | Consent rules them out (see [Consent](#consent)): check the request's `gdpr`, `gdpr_consent`, `Sec-GPC`, `us_privacy`, `gcm_ad_user_data` and `coppa`, or `precision` is `"coarse"`. Cloudflare also doesn't know them for every address. |
 | No `utcoffset` | Cloudflare gave no time zone, or the runtime doesn't know it. |
 | `status` is `timeout` | The first request in a fresh isolate or process loads the runtime's time zone data (about 20 ms in Node.js); later ones take under a millisecond. If it still exceeds `SID_MODULE_TIMEOUT_MS` (50 ms by default), raise that. |
 | No `country` for Kosovo | `XK` isn't an officially assigned ISO 3166-1 code, so there's no alpha-3 code to send. |

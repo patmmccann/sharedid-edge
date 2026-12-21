@@ -153,6 +153,20 @@ describe('sync (pixelUrl)', () => {
     expect(setCookies(response).map(c => [c.name, c.value, c.attributes.get('max-age')])).toEqual([['_pubcid', '', '0'], ['_pubcid_sv', '', '0']]);
   });
 
+  it('deletes the cookies and sets none when Google Consent Mode denies ad_storage, even with a TC string that allows it', async () => {
+    const allowing = publisherTc([1, 2]);
+    for (const query of [`id=pubcid:${UUID}&gcm_ad_storage=denied`, `gdpr=1&gdpr_consent=${allowing}&gcm_ad_storage=denied&gcm_ad_user_data=granted`]) {
+      const response = await handler()(get(`/_sid/sync?${query}`, { Cookie: `_pubcid=${UUID}; _pubcid_sv=${UUID}` }));
+      expect(response.headers.get('X-SharedID-Status')).toBe('denied: gcm: ad_storage denied');
+      expect(setCookies(response).map(c => [c.name, c.value, c.attributes.get('max-age')])).toEqual([['_pubcid', '', '0'], ['_pubcid_sv', '', '0']]);
+    }
+    const payload = await (await handler()(get('/_sid/v1?gcm_ad_storage=denied', { Cookie: `_pubcid=${UUID}` }))).json() as PayloadV1;
+    expect(payload.sharedid).toBeUndefined();
+    // Granted changes nothing: GDPR without a TC string still denies, and outside it the ID is set as without the signal.
+    expect((await handler()(get('/_sid/sync?gdpr=1&gcm_ad_storage=granted'))).headers.get('X-SharedID-Status')).toBe('denied: tcf: GDPR applies and there is no TC string');
+    expect(cookieNamed(await handler()(get(`/_sid/sync?id=pubcid:${UUID}&gcm_ad_storage=granted&gcm_ad_user_data=denied`)), '_pubcid')?.value).toBe(UUID);
+  });
+
   it('deletes the cookies and sets none for a COPPA request', async () => {
     const response = await handler()(get(`/_sid/sync?id=pubcid:${UUID}&coppa=1`, { Cookie: `_pubcid=${UUID}; _pubcid_sv=${UUID}` }));
     expect(response.headers.get('X-SharedID-Status')).toBe('denied: coppa');
@@ -382,6 +396,54 @@ describe('v1 payload', () => {
     expect(await reason(`&gdpr_consent=${tcString([1], { vendors: [130] })}`)).toBe('tcf: no consent for vendor 131');
     expect(await reason('')).toBe('tcf: GDPR applies and there is no TC string');
     expect(await reason('&gdpr_consent=not-a-tc-string')).toBe('tcf: invalid TC string');
+  });
+
+  it('skips a vendor module (gvlid) wherever the visitor is when Google Consent Mode denies ad_user_data or ad_personalization', async () => {
+    const vendor = defineModule({
+      name: 'vendor', gvlid: 131, purposes: [1], run: () => ({ ortb2: { b: 1 } }),
+      optOutCookies: () => [{ name: 'vendor_id', value: '', maxAgeSeconds: 0, httpOnly: true }]
+    });
+    const publisher = defineModule({ name: 'publisher', run: () => ({ ortb2: { a: 1 } }) });
+    const h = handler({ SID_MODULES: 'vendor,publisher' }, { modules: [vendor, publisher] });
+    const allowing = `gdpr=1&gdpr_consent=${tcString([1], { vendors: [131], publisher: [1, 2] })}`;
+    for (const query of ['', 'gdpr=0&', `${allowing}&`]) {
+      for (const signal of ['ad_user_data', 'ad_personalization']) {
+        const response = await h(get(`/_sid/v1?${query}gcm_${signal}=denied`, { Cookie: 'vendor_id=abc' }));
+        const payload = await response.json() as PayloadV1;
+        expect(payload.ext.modules['vendor']).toEqual({ ms: 0, status: 'skipped', reason: `gcm: ${signal} denied` });
+        expect(payload.ortb2).toEqual({ a: 1 });
+        expect(cookieNamed(response, 'vendor_id')?.attributes.get('max-age')).toBe('0');
+      }
+    }
+    // Granted, analytics_storage or ad_storage alone don't skip it; ad_storage denies the SharedID instead.
+    for (const query of ['gcm_ad_user_data=granted&gcm_ad_personalization=granted', 'gcm_analytics_storage=denied', `${allowing}&gcm_ad_user_data=granted`]) {
+      expect((await (await h(get(`/_sid/v1?${query}`))).json() as PayloadV1).ortb2).toEqual({ a: 1, b: 1 });
+    }
+    // A grant never lifts a TCF skip.
+    expect((await (await h(get('/_sid/v1?gdpr=1&gcm_ad_user_data=granted&gcm_ad_personalization=granted'))).json() as PayloadV1).ext.modules['vendor']?.reason)
+      .toBe('tcf: GDPR applies and there is no TC string');
+  });
+
+  it('skips any module whose declared TCF purposes map to a Consent Mode signal that is denied, wherever the visitor is', async () => {
+    const modules = [
+      defineModule({ name: 'p1', purposes: [1], run: () => ({ ortb2: { p1: 1 } }) }),
+      defineModule({ name: 'p7', purposes: [7], run: () => ({ ortb2: { p7: 1 } }) }),
+      defineModule({ name: 'p4', purposes: [4], run: () => ({ ortb2: { p4: 1 } }) }),
+      defineModule({ name: 'p9', purposes: [9], run: () => ({ ortb2: { p9: 1 } }) })
+    ];
+    const h = handler({ SID_MODULES: 'p1,p7,p4,p9' }, { modules });
+    const reasons = async (query: string): Promise<Record<string, string | undefined>> => {
+      const payload = await (await h(get(`/_sid/v1?${query}`))).json() as PayloadV1;
+      return Object.fromEntries(Object.entries(payload.ext.modules).map(([name, report]) => [name, report.reason]));
+    };
+    expect(await reasons('gcm_ad_storage=denied')).toEqual({ p1: 'gcm: ad_storage denied', p7: undefined, p4: undefined, p9: undefined });
+    expect(await reasons('gcm_ad_user_data=denied')).toEqual({ p1: undefined, p7: 'gcm: ad_user_data denied', p4: undefined, p9: undefined });
+    expect(await reasons('gdpr=0&gcm_ad_personalization=denied')).toEqual({ p1: undefined, p7: undefined, p4: 'gcm: ad_personalization denied', p9: undefined });
+    expect(await reasons('gcm_analytics_storage=denied&gcm_ad_storage=granted&gcm_ad_user_data=granted&gcm_ad_personalization=granted')).toEqual({ p1: undefined, p7: undefined, p4: undefined, p9: undefined });
+    // With every purpose in the publisher TC segment, a denied signal still skips.
+    const all = `gdpr=1&gdpr_consent=${tcString([], { publisher: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] })}`;
+    expect((await reasons(`${all}&gcm_ad_storage=denied`))['p1']).toBe('gcm: ad_storage denied');
+    expect(await reasons(all)).toEqual({ p1: undefined, p7: undefined, p4: undefined, p9: undefined });
   });
 
   it('deletes the opt-out cookies of a vendor module that consent skips, when the browser sent them', async () => {
@@ -725,6 +787,16 @@ describe('consent providers (a module\'s consent hook)', () => {
       expect(response.headers.get('X-SharedID-Status')).toBe('denied: p: error');
       expect(cookieNamed(response, '_pubcid')?.value).toBe('');
     }
+  });
+
+  it('denies with Google Consent Mode\'s ad_storage over a provider\'s grant, and gives modules that decision', async () => {
+    const response = await withProvider()(get('/_sid/v1?gcm_ad_storage=denied', { Cookie: `choice=yes; _pubcid=${UUID}; _pubcid_sv=${UUID}` }));
+    expect(response.headers.get('X-SharedID-Status')).toBe('denied: gcm: ad_storage denied');
+    expect(cookieNamed(response, '_pubcid')?.attributes.get('max-age')).toBe('0');
+    let storage: unknown;
+    const reader = defineModule({ name: 'reader', run: ({ storage: s }) => { storage = s; return undefined; } });
+    await handler({ SID_MODULES: 'p,reader' }, { modules: [provider('p', fromCookie), reader] })(get('/_sid/v1?gdpr=1&gcm_ad_storage=denied', { Cookie: 'choice=yes' }));
+    expect(storage).toEqual({ allowed: false, reason: 'gcm: ad_storage denied' });
   });
 
   it('gives modules the provider\'s decision as storage', async () => {

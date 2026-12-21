@@ -48,6 +48,13 @@ import {
   type ParsedIp,
   mergeTraffic,
   preciseLocationDenial,
+  GCM_SIGNALS,
+  gcmDenial,
+  type GcmDenial,
+  type GcmSignal,
+  type GoogleConsentMode,
+  userDataDenial,
+  type UserDataDenial,
   publicOriginFromEnv,
   resolveConfig,
   cookieValues,
@@ -100,6 +107,12 @@ const geo: EdgeModule = defineModule({
       if (reason === '') return undefined;
     }
     const denial: PreciseLocationDenial | undefined = preciseLocationDenial(context.consent);
+    // Google Consent Mode: only a denied signal restricts.
+    const gcm: GoogleConsentMode = context.consent.gcm;
+    const signals: readonly GcmSignal[] = GCM_SIGNALS;
+    const gcmReason: GcmDenial | undefined = gcmDenial(context.consent, 'ad_user_data', 'ad_personalization');
+    const userData: UserDataDenial | undefined = userDataDenial(context.consent);
+    if (gcmReason !== undefined || userData !== undefined || gcm.ad_storage === 'denied' || signals.length === 0) return undefined;
     const lat: number | undefined = denial === undefined ? context.platform.latitude : undefined;
     return country === undefined ? undefined : { ortb2: { device: { geo: { country, ...(lat === undefined ? {} : { lat }) } } } };
   }

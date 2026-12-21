@@ -203,10 +203,11 @@ export function ownerOf(pathname: string, owned: readonly OwnedPath[]): OwnedPat
 }
 
 /**
- * The forwarding decision (spec: "Forwarding modules"): blocked on opt-out, COPPA, a consent provider's denial, an
- * unreadable TC string, GDPR without a TC string (a provider's grant doesn't lift it: the request goes to another
- * party), or GDPR without the module's purposes (`purposeDenial`); with GPC, blocked unless the module forwards
- * anonymously then.
+ * The forwarding decision (spec: "Forwarding modules"): blocked on opt-out, COPPA, a consent provider's denial, Google
+ * Consent Mode's `ad_user_data` denied (the request sends the visitor's data to another party), an unreadable TC
+ * string, GDPR without a TC string (a provider's grant doesn't lift it: the request goes to another party), or the
+ * module's rule for running (`purposeDenial`: Consent Mode signals its purposes map to, or GDPR without its purposes);
+ * with GPC, blocked unless the module forwards anonymously then.
  */
 export function forwardDecision(
   forwarding: Pick<ModuleForwarding, 'anonymousOnGpc'>,
@@ -221,6 +222,7 @@ export function forwardDecision(
   if (optedOut) return blocked('opt-out');
   if (consent.coppa) return blocked('coppa');
   if (signal?.consent === 'denied') return blocked(signal.reason);
+  if (consent.gcm.ad_user_data === 'denied') return blocked('gcm: ad_user_data denied');
   if (consent.tcString !== undefined && consent.tcf === undefined) return blocked(unreadableTcString);
   if (consent.gdprApplies === true && consent.tcString === undefined) return blocked('tcf: GDPR applies and there is no TC string');
   if (purposeDenial !== undefined) return blocked(purposeDenial);

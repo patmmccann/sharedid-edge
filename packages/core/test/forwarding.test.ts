@@ -255,6 +255,21 @@ describe('the forwarding decision', () => {
     expect(await decide(`/metrics/x?gdpr=0&gdpr_consent=${publisherTc([1])}`, {}, { purposes })).toBe('forwarded');
   });
 
+  it('blocks when Google Consent Mode denies ad_user_data, wherever the visitor is, even anonymously and with a TC string that allows it', async () => {
+    const purposes = [1, 7];
+    expect(await decide('/metrics/x?gcm_ad_user_data=denied')).toBe('blocked: gcm: ad_user_data denied');
+    expect(await decide(`/metrics/x?gdpr=1&gdpr_consent=${publisherTc([1, 7])}&gcm_ad_user_data=denied`, {}, { purposes })).toBe('blocked: gcm: ad_user_data denied');
+    expect(await decide('/metrics/x?gcm_ad_user_data=denied', { 'Sec-GPC': '1' }, { anonymous: true })).toBe('blocked: gcm: ad_user_data denied');
+    expect(await decide('/metrics/x?gcm_ad_user_data=denied&coppa=1')).toBe('blocked: coppa');
+    // Only a denial counts: a grant lifts nothing, and the other signals don't decide forwarding.
+    expect(await decide('/metrics/x?gdpr=1&gcm_ad_user_data=granted&gcm_ad_storage=granted')).toBe('blocked: tcf: GDPR applies and there is no TC string');
+    expect(await decide('/metrics/x?gcm_ad_user_data=granted', { 'Sec-GPC': '1' })).toBe('blocked: gpc');
+    expect(await decide('/metrics/x?gcm_ad_storage=denied&gcm_analytics_storage=denied&gcm_ad_personalization=denied')).toBe('forwarded');
+    // A module that declares TCF Purpose 1 is blocked by ad_storage too, the signal Google maps Purpose 1 to.
+    expect(await decide(`/metrics/x?gdpr=1&gdpr_consent=${publisherTc([1, 7])}&gcm_ad_storage=denied`, {}, { purposes })).toBe('blocked: gcm: ad_storage denied');
+    expect(await decide('/metrics/x?gcm_ad_storage=denied', { 'Sec-GPC': '1' }, { purposes, anonymous: true })).toBe('blocked: gcm: ad_storage denied');
+  });
+
   it('forwards anonymously with GPC only when the module says so, and never past COPPA or opt-out', async () => {
     expect(await decide('/metrics/x', { 'Sec-GPC': '1' }, { anonymous: true })).toBe('anonymous');
     expect(await decide('/metrics/x?coppa=1', { 'Sec-GPC': '1' }, { anonymous: true })).toBe('blocked: coppa');
@@ -332,6 +347,23 @@ describe('module requests (fetching)', () => {
     expect(await fetched(h, '/_sid/v1?coppa=1')).toBe('blocked');
     expect(await fetched(h, '/_sid/v1?gdpr=1')).toBe('blocked');
     expect(stub.sent).toHaveLength(0);
+  });
+
+  it('gives no fetch, and sends nothing, when Google Consent Mode denies ad_user_data; a vendor module is skipped on ad_personalization too', async () => {
+    const stub = upstream(() => new Response('ok'));
+    const h = build(fetchingModule(), {}, stub.send);
+    expect(await fetched(h, '/_sid/v1?gcm_ad_user_data=denied')).toBe('blocked');
+    await h(get('/_sid/sync?gcm_ad_user_data=denied'));
+    expect(await fetched(h, '/_sid/v1?gcm_ad_personalization=denied&gcm_ad_storage=denied')).toBe('ok');
+    expect(stub.sent).toHaveLength(1);
+    const vendor = build(fetchingModule(undefined, { gvlid: 131 }), {}, stub.send);
+    const allowing = `gdpr=1&gdpr_consent=${tcString([1], { vendors: [131] })}`;
+    for (const signal of ['ad_user_data', 'ad_personalization']) {
+      const body = await (await vendor(get(`/_sid/v1?${allowing}&gcm_${signal}=denied`))).json() as PayloadV1;
+      expect(body.ext.modules['lookup']).toEqual({ ms: 0, status: 'skipped', reason: `gcm: ${signal} denied` });
+    }
+    expect(stub.sent).toHaveLength(1);
+    expect(await fetched(vendor, `/_sid/v1?${allowing}&gcm_ad_user_data=granted&gcm_ad_personalization=granted`)).toBe('ok');
   });
 
   it('gives a vendor module its fetch under GDPR only with the vendor\'s consent', async () => {

@@ -147,13 +147,15 @@ export function clickIdModuleConfig(config: Readonly<Record<string, unknown>>): 
 
 /**
  * Why consent doesn't allow click IDs to be stored, or undefined if it does. Beyond the SharedID's own storage
- * decision: a `us_privacy` opt-out of sale (the parameter, else the `usprivacy` cookie), and, when there's a TC string
- * or GDPR applies, publisher consent for Purposes 1 and 7.
+ * decision: a `us_privacy` opt-out of sale (the parameter, else the `usprivacy` cookie), Google Consent Mode's
+ * `ad_user_data` denied (Purpose 7's counterpart; `ad_storage`, Purpose 1's, denies storage), and, when there's a TC
+ * string or GDPR applies, publisher consent for Purposes 1 and 7.
  */
 export function clickIdDenial(storage: StorageDecision, consent: ConsentContext, cookies: ReadonlyMap<string, string>): string | undefined {
   if (!storage.allowed) return storage.reason;
   const usPrivacy = consent.usPrivacy ?? cookies.get(US_PRIVACY_COOKIE);
   if (usPrivacy?.charAt(2).toUpperCase() === 'Y') return 'us-privacy';
+  if (consent.gcm.ad_user_data === 'denied') return 'gcm: ad_user_data denied';
   if (consent.tcString !== undefined || consent.gdprApplies === true) {
     const publisher = consent.tcf?.publisherPurposeConsents;
     if (publisher === undefined || CLICKID_PURPOSES.some(p => !publisher.has(p))) return 'tcf';

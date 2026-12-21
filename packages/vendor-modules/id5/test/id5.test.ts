@@ -405,7 +405,7 @@ describe('building blocks', () => {
   });
 
   it('leaves puid out without a SharedID', () => {
-    const consent: ConsentContext = { gdprApplies: undefined, tcString: undefined, tcf: undefined, usPrivacy: undefined, gppString: undefined, gppSid: undefined, gpc: false, coppa: false };
+    const consent: ConsentContext = { gdprApplies: undefined, tcString: undefined, tcf: undefined, usPrivacy: undefined, gppString: undefined, gppSid: undefined, gpc: false, coppa: false, gcm: {} };
     const body = id5RequestBody(id5ModuleConfig({ partner: 173 }), { address: { ipv6: PUBLIC_IPV6 }, ua: UA, domain: 'example.com', consent, sharedId: undefined, signature: undefined, now: NOW });
     expect(body).not.toHaveProperty('puid');
     expect(body).not.toHaveProperty('ip');

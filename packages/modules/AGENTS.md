@@ -33,11 +33,11 @@ export const example = defineModule({
 - `context.storage` is the worker's own storage decision for the SharedID (`{ allowed: false, reason }` on opt-out, GPC, COPPA or denied consent). A module that stores or extends an identifier should follow it, as `reflect` does.
 - Don't put personal data in the output unless the publisher enabled it in the module's config, and default to off. Never log, store or hash request data, or put it anywhere but the response to the same request.
 - A module that throws or exceeds `SID_MODULE_TIMEOUT_MS` is reported (`ext.modules`) and left out. Don't rely on that for control flow; return `undefined` when there's nothing to add.
-- A module with a `gvlid` acts for that TCF vendor: where GDPR applies, core runs it only with a readable TC string whose core segment has the vendor's consent and consent for each of its `purposes` (the publisher segment doesn't count), and when it skips the module it deletes the cookies the module declares in `optOutCookies` (those the browser sent). A module without a `gvlid` acts for the publisher: its `purposes` are checked in the publisher segment.
+- A module with a `gvlid` acts for that TCF vendor: where GDPR applies, core runs it only with a readable TC string whose core segment has the vendor's consent and consent for each of its `purposes` (the publisher segment doesn't count), and when it skips the module it deletes the cookies the module declares in `optOutCookies` (those the browser sent). A module without a `gvlid` acts for the publisher: its `purposes` are checked in the publisher segment. Wherever the visitor is, core also skips a module when Google Consent Mode denies a signal its `purposes` map to (Purpose 1 `ad_storage`, 7 `ad_user_data`, 3 and 4 `ad_personalization`), and a module with a `gvlid` when `ad_user_data` or `ad_personalization` is denied. A module that applies TCF purposes to its own data itself (`clickid`, `ec`) applies the matching Consent Mode signal too (`consent.gcm`, `gcmDenial`): only `denied` restricts, never `granted`.
 
 ## Consent providers
 
-A module can read a consent signal core doesn't (a CMP's cookie, Google Consent Mode; TCF stays in core, and builds that never need it leave its decoder out with `--no-tcf`) with a `consent(context)` hook; spec: [Consent providers](../../spec/SPEC.md#consent-providers).
+A module can read a consent signal core doesn't (a CMP's cookie; TCF and Google Consent Mode's `gcm_*` parameters stay in core, and builds that never need it leave its decoder out with `--no-tcf`) with a `consent(context)` hook; spec: [Consent providers](../../spec/SPEC.md#consent-providers).
 
 ```ts
 consent({ cookies, config }) {   // synchronous; the request, URL, cookies, platform, core's consent signals, config

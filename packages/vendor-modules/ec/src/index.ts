@@ -1,4 +1,4 @@
-import { defineModule, type ConsentContext, type EdgeModule, type ModuleContext, type ModuleCookie, type ModuleResult } from '@sharedid-edge/core';
+import { defineModule, gcmDenial, type ConsentContext, type EdgeModule, type ModuleContext, type ModuleCookie, type ModuleResult } from '@sharedid-edge/core';
 import { parseIp, type ParsedIp } from '@sharedid-edge/module-ip';
 
 /**
@@ -58,9 +58,11 @@ export function randomSuffix(): string {
 /**
  * Whether the EC may be returned as an EID, once `ecDecision` allows it, following Trusted Server's
  * `gate_eids_by_consent`: with a TC string, only with consent for Purposes 1 and 4 (core segment); without one, only
- * when GDPR doesn't apply. The cookie itself needs Purpose 1 only.
+ * when GDPR doesn't apply. The cookie itself needs Purpose 1 only. Never when Google Consent Mode denies
+ * `ad_personalization` (Purpose 4's counterpart) or `ad_user_data`.
  */
 export function ecEidAllowed(consent: ConsentContext): boolean {
+  if (gcmDenial(consent, 'ad_user_data', 'ad_personalization') !== undefined) return false;
   if (consent.tcString !== undefined) return consent.tcf?.purposeConsents.has(1) === true && consent.tcf.purposeConsents.has(4);
   return consent.gdprApplies !== true;
 }
@@ -73,6 +75,7 @@ export type EcDecision =
  * Whether an EC may be created or used, following Trusted Server's rules on the signals this worker has:
  *
  * - opt-out, GPC, COPPA or a `us_privacy` opt-out of sale withdraws (deletes an existing EC);
+ * - Google Consent Mode's `ad_storage` denied (Purpose 1's counterpart) withdraws;
  * - a TC string without consent for Purpose 1 (core segment) withdraws; an undecodable one fails closed without deleting;
  * - GDPR without a TC string fails closed without deleting.
  *
@@ -83,6 +86,7 @@ export function ecDecision(consent: ConsentContext, optedOut: boolean): EcDecisi
   if (consent.gpc) return { allowed: false, reason: 'gpc', withdraw: true };
   if (consent.coppa) return { allowed: false, reason: 'coppa', withdraw: true };
   if (consent.usPrivacy?.charAt(2).toUpperCase() === 'Y') return { allowed: false, reason: 'us-privacy', withdraw: true };
+  if (consent.gcm.ad_storage === 'denied') return { allowed: false, reason: 'gcm: ad_storage denied', withdraw: true };
   if (consent.tcString !== undefined) {
     if (consent.tcf === undefined) return { allowed: false, reason: 'tcf: invalid TC string', withdraw: false };
     if (!consent.tcf.purposeConsents.has(1)) return { allowed: false, reason: 'tcf: no consent for purpose 1', withdraw: true };

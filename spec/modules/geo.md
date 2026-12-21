@@ -21,6 +21,7 @@ It returns the platform's location as the OpenRTB 2.6 `ortb2.device.geo` object:
 - **Precise** fields (`city`, `zip`, `lat`, `lon`) are returned in full or not at all; they MUST NOT be rounded or truncated. They're left out under the same conditions as the `ip` module's address:
   - the request has `Sec-GPC: 1`, or `coppa=1`;
   - the `us_privacy` string opts out of sale (its third character is `Y`);
+  - Google Consent Mode's `ad_user_data` is `denied` (see [Google Consent Mode](../SPEC.md#google-consent-mode));
   - there is a TC string that is invalid or doesn't opt in to Special Feature 1 (use precise geolocation data);
   - GDPR applies and there is no TC string.
 - **Setting:** `SID_MODULE_CONFIG={"geo":{"precision":"coarse"}}` returns only the coarse fields; `"precise"` is the default. Any other value of `precision`, or any other key, is a configuration mistake: the module fails (status `error`) on every request rather than guess.

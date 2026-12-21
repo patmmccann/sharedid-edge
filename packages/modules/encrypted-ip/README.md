@@ -162,11 +162,12 @@ No value for any recipient (status `empty`) when:
 
 - the request has `Sec-GPC: 1`, or `coppa=1`;
 - the `us_privacy` string opts out of sale;
+- Google Consent Mode's `ad_user_data` denied (`gcm_ad_user_data=denied`, [Consent Mode](../../../docs/consent.md));
 - there is a TC string without opt-in to Special Feature 1 (use precise geolocation data), or an invalid one, or GDPR applies with no TC string;
-- the browser has opted out (`_pubcid_optout`), or a consent provider such as [`cmp`](../cmp/README.md) or [`gpp`](../gpp/README.md) refused;
+- the browser has opted out (`_pubcid_optout`), Google Consent Mode's `ad_storage` is denied, or a consent provider such as [`cmp`](../cmp/README.md) or [`gpp`](../gpp/README.md) refused;
 - the platform has no valid client IP.
 
-These are the [`ip` module's rules](../ip/README.md#full-address-or-nothing), plus the opt-out cookie and consent providers. Under TCF, Special Feature 1 decides, as for the plain address; the SharedID's own storage consent (Purpose 1) doesn't.
+These are the [`ip` module's rules](../ip/README.md#full-address-or-nothing), plus the opt-out cookie, Consent Mode's `ad_storage` and consent providers. Under TCF, Special Feature 1 decides, as for the plain address; the SharedID's own storage consent (Purpose 1) doesn't.
 
 ## Runtimes
 

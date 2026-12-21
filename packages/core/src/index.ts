@@ -27,15 +27,22 @@ export {
   type SharedIdEdgeConfig
 } from './config.js';
 export {
+  GCM_SIGNALS,
+  gcmDenial,
   preciseLocationDenial,
   readConsent,
   storageDecision,
   storageDecisionWith,
   TCF_COOKIE,
+  userDataDenial,
   type ConsentContext,
   type ConsentSignal,
+  type GcmDenial,
+  type GcmSignal,
+  type GoogleConsentMode,
   type PreciseLocationDenial,
-  type StorageDecision
+  type StorageDecision,
+  type UserDataDenial
 } from './consent.js';
 export { EU_COUNTRY_CODES, GDPR_COUNTRY_CODES, gdprFromLocation, LOCATION_FIELDS, locationInfo, locationWithEU, type LocationField, type LocationHeaders, type LocationSource, type PlatformLocation } from './location.js';
 export { parseIp, type ParsedIp } from './ip.js';

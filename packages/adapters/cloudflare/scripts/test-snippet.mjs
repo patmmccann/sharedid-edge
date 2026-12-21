@@ -51,6 +51,11 @@ const reflect = (cookies, keeper) => ({ reflect: { cookies, ...(keeper === undef
  * modules. Between them, each feature the Snippet build can leave out (build-snippet.mjs's `unused`) is both used and
  * unused.
  */
+/**
+ * Configurations in CONFIGS built --no-tcf: all three consent-hook modules with reflect are over the limit with the TCF
+ * decoder, and a site whose consent comes from its CMP's own cookie and GPP is the one --no-tcf is for.
+ */
+const NO_TCF = new Set(['gpp (a consent provider) after cmp, and reflect']);
 const CONFIGS = {
   'example (reflect, a restore cookie in the keeper)': { SID_COOKIE_DOMAIN: 'host-only', SID_MODULES: 'reflect', SID_MODULE_CONFIG: reflect([{ name: 'uid1', maxAgeDays: 365, restore: true }]) },
   'reflect: per-cookie backups, prefer backup and older, opt-out': {
@@ -290,9 +295,9 @@ try {
   }
   check(files >= 20, `at least 20 conformance case files run against both (${String(files)})`);
 
-  // 2. The configurations above, with every request, on each host for SID_HOSTS.
+  // 2. The configurations above, with every request, on each host for SID_HOSTS; those in NO_TCF built --no-tcf.
   for (const [label, config] of Object.entries(CONFIGS)) {
-    await compare(label, config, REQUESTS, config.SID_HOSTS === undefined ? ['127.0.0.1'] : ['127.0.0.1', 'localhost', 'other.example']);
+    await compare(label, config, REQUESTS, config.SID_HOSTS === undefined ? ['127.0.0.1'] : ['127.0.0.1', 'localhost', 'other.example'], { noTcf: NO_TCF.has(label) });
   }
 
   // 3. Invalid configurations fail the Snippet build, with the Worker's message.

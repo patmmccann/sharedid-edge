@@ -49,11 +49,12 @@ It returns **no value for any recipient** (status `empty`) when:
 
 - the request has `Sec-GPC: 1`, or `coppa=1`;
 - the `us_privacy` string opts out of sale;
+- Google Consent Mode's `ad_user_data` is `denied` (see [Google Consent Mode](../SPEC.md#google-consent-mode));
 - there is a TC string that is invalid or doesn't opt in to Special Feature 1 (use precise geolocation data), or GDPR applies and there is no TC string;
-- the browser has opted out (the opt-out cookie), or a [consent provider](../SPEC.md#consent-providers) refused (the storage decision is denied for a reason other than TCF's own);
+- the browser has opted out (the opt-out cookie), Google Consent Mode's `ad_storage` is `denied`, or a [consent provider](../SPEC.md#consent-providers) refused (the storage decision is denied for a reason other than TCF's own);
 - the platform has no client IP, or it isn't a valid address.
 
-These are the [`ip`](ip.md) module's rules, plus the opt-out cookie and consent providers. Under TCF, Special Feature 1 decides, as for the plain address.
+These are the [`ip`](ip.md) module's rules, plus the opt-out cookie, Consent Mode's `ad_storage` and consent providers. Under TCF, Special Feature 1 decides, as for the plain address.
 
 ## Privacy
 

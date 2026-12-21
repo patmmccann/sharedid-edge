@@ -170,6 +170,13 @@ describe('highEntropyDenial', () => {
     expect(highEntropyDenial(consent('?gdpr=1'))).toBe('tcf: no TC string');
     expect(highEntropyDenial(consent('', {}, true))).toBe('tcf: no TC string');
   });
+  it('denies it when Google Consent Mode denies ad_user_data, even with a valid TC string; other signals and grants change nothing', () => {
+    expect(highEntropyDenial(consent('?gcm_ad_user_data=denied'))).toBe('gcm: ad_user_data denied');
+    expect(highEntropyDenial(consent('?gdpr=1&gdpr_consent=CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&gcm_ad_user_data=denied'))).toBe('gcm: ad_user_data denied');
+    expect(highEntropyDenial(consent('?gcm_ad_user_data=denied', { 'Sec-GPC': '1' }))).toBe('gpc');
+    expect(highEntropyDenial(consent('?gcm_ad_storage=denied&gcm_analytics_storage=denied&gcm_ad_personalization=denied'))).toBeUndefined();
+    expect(highEntropyDenial(consent('?gdpr=1&gcm_ad_user_data=granted'))).toBe('tcf: no TC string');
+  });
 });
 
 describe('bowserParser on real User-Agents', () => {

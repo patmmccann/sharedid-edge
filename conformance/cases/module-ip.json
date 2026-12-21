@@ -47,6 +47,16 @@
       "name": "sends the full address with opt-in to precise geolocation",
       "request": { "path": "/_sid/v1?gdpr=1&gdpr_consent=CAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAA", "headers": { "x-forwarded-for": "192.0.2.77", "cf-connecting-ip": "192.0.2.77" } },
       "expect": { "status": 200, "jsonIncludes": { "ortb2": { "device": { "ip": "192.0.2.77" } } } }
+    },
+    {
+      "name": "sends nothing when Google Consent Mode denies ad_user_data, even with opt-in to precise geolocation",
+      "request": { "path": "/_sid/v1?gdpr=1&gdpr_consent=CAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAA&gcm_ad_user_data=denied", "headers": { "x-forwarded-for": "192.0.2.77", "cf-connecting-ip": "192.0.2.77" } },
+      "expect": { "status": 200, "jsonIncludes": { "ext": { "modules": { "ip": { "status": "empty" } } } }, "jsonAbsent": ["ortb2.device.ip"] }
+    },
+    {
+      "name": "sends the address when Google Consent Mode denies only ad_storage, analytics_storage or ad_personalization",
+      "request": { "path": "/_sid/v1?gcm_ad_storage=denied&gcm_analytics_storage=denied&gcm_ad_personalization=denied&gcm_ad_user_data=granted", "headers": { "x-forwarded-for": "192.0.2.77", "cf-connecting-ip": "192.0.2.77" } },
+      "expect": { "status": 200, "jsonIncludes": { "ortb2": { "device": { "ip": "192.0.2.77" } } } }
     }
   ]
 }

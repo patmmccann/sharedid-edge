@@ -1,4 +1,4 @@
-import { defineModule, type ConsentContext, type EdgeModule, type ModuleContext, type ModuleResult } from '@sharedid-edge/core';
+import { defineModule, userDataDenial, type ConsentContext, type UserDataDenial, type EdgeModule, type ModuleContext, type ModuleResult } from '@sharedid-edge/core';
 import { readClientHints, type BrandVersion, type ClientHints } from './client-hints.js';
 import { crawlerMatcher, type CrawlerList } from './crawlers.js';
 import { botParser, type BotTest, type ParsedUserAgent, type UserAgentParser } from './parse.js';
@@ -80,19 +80,18 @@ export function uaSettings(config: Readonly<Record<string, unknown>>): UaSetting
 }
 
 /** Why only low-entropy fields are sent; see `highEntropyDenial`. */
-export type HighEntropyDenial = 'gpc' | 'coppa' | 'us-privacy' | 'tcf: no TC string' | 'tcf: invalid TC string';
+export type HighEntropyDenial = UserDataDenial | 'tcf: no TC string' | 'tcf: invalid TC string';
 
 /**
  * Why high-entropy device data (full versions, the OS version, model, architecture, bitness, the raw User-Agent) must
  * be left out, or undefined if it may be sent. It's left out with Global Privacy Control, for a request subject to
- * COPPA, with a `us_privacy` string that opts out of sale, with an invalid TC string, or when GDPR applies and there's
- * no TC string. The device class, OS name, maker, browser brands with major versions and the traffic signal are
- * always sent.
+ * COPPA, with a `us_privacy` string that opts out of sale, when Google Consent Mode denies `ad_user_data`, with an
+ * invalid TC string, or when GDPR applies and there's no TC string. The device class, OS name, maker, browser brands
+ * with major versions and the traffic signal are always sent.
  */
 export function highEntropyDenial(consent: ConsentContext): HighEntropyDenial | undefined {
-  if (consent.gpc) return 'gpc';
-  if (consent.coppa) return 'coppa';
-  if (consent.usPrivacy?.charAt(2).toUpperCase() === 'Y') return 'us-privacy';
+  const denied = userDataDenial(consent);
+  if (denied !== undefined) return denied;
   if (consent.tcString !== undefined) return consent.tcf === undefined ? 'tcf: invalid TC string' : undefined;
   if (consent.gdprApplies === true) return 'tcf: no TC string';
   return undefined;

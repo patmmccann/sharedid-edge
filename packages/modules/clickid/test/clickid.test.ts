@@ -368,7 +368,9 @@ describe('consent', () => {
     ['a TC string without Purpose 7', { path: `${landing}&gdpr=1&gdpr_consent=${TC_PUBLISHER_1_2}`, cookie: stored }],
     ['a TC string without Purpose 7, whatever gdpr says', { path: `${landing}&gdpr_consent=${TC_PUBLISHER_1_2}`, cookie: stored }],
     ['an invalid TC string', { path: `${landing}&gdpr=1&gdpr_consent=nonsense`, cookie: stored }],
-    ['the EU, by location, without a TC string', { path: landing, cookie: stored, headers: { 'X-EU': '1' } }]
+    ['the EU, by location, without a TC string', { path: landing, cookie: stored, headers: { 'X-EU': '1' } }],
+    ['Google Consent Mode ad_storage denied', { path: `${landing}&gcm_ad_storage=denied`, cookie: stored }],
+    ['Google Consent Mode ad_user_data denied, even with Purposes 1 and 7', { path: `${landing}&gdpr=1&gdpr_consent=${TC_PUBLISHER_1_7}&gcm_ad_user_data=denied`, cookie: stored }]
   ])('stores nothing and deletes existing click IDs with %s', async (_, call) => {
     const eu = call.headers?.['X-EU'] === '1';
     const response = await handler()(request(call), eu ? { isEU: true } : {});
@@ -390,7 +392,8 @@ describe('consent', () => {
     ['publisher consent for Purposes 1 and 7', `&gdpr=1&gdpr_consent=${TC_PUBLISHER_1_7}`],
     ['GDPR not applying', '&gdpr=0'],
     ['us_privacy without an opt-out of sale', '&us_privacy=1YNN'],
-    ['us_privacy not applying', '&us_privacy=1---']
+    ['us_privacy not applying', '&us_privacy=1---'],
+    ['Google Consent Mode granted, or denying only analytics_storage or ad_personalization', '&gcm_ad_storage=granted&gcm_ad_user_data=granted&gcm_analytics_storage=denied&gcm_ad_personalization=denied']
   ])('stores with %s', async (_, query) => {
     const response = await handler()(request({ path: `${landing}${query}` }));
     expect(pairs(response)).toEqual([`_sid_gclid=${String(NOW_SECONDS)}.${GCLID}`]);

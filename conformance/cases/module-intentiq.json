@@ -355,6 +355,11 @@
       }
     },
     {
+      "name": "sends nothing when Google Consent Mode denies ad_user_data, and deletes the cache",
+      "request": { "path": "/_sid/v1?gcm_ad_user_data=denied", "headers": { "x-forwarded-for": "203.0.114.7", "cf-connecting-ip": "203.0.114.7", "user-agent": "Mozilla/5.0 (conformance)", "cookie": "sid_intentiq=%7B%22r%22%3A1%2C%22k%22%3A%22none%22%7D" } },
+      "expect": { "status": 200, "cookies": [{ "name": "sid_intentiq", "value": "", "maxAge": 0 }], "jsonIncludes": { "ext": { "modules": { "intentiq": { "status": "skipped", "reason": "gcm: ad_user_data denied" } } } } }
+    },
+    {
       "name": "sends nothing for a COPPA request",
       "request": {
         "path": "/_sid/v1?coppa=1",
