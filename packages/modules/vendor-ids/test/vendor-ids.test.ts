@@ -1,6 +1,6 @@
 import { createHandler, resolveConfig, type PayloadV1 } from '@sharedid-edge/core';
 import { describe, expect, it } from 'vitest';
-import { VENDOR_SPECS, vendorIdsModule, vendorIdsSettings, vendorUid } from '../src/index.js';
+import { OPT_OUT, VENDOR_SPECS, vendorIdsModule, vendorIdsSettings, vendorUid } from '../src/index.js';
 
 const SHAREDID = 'c29cb2ae-769d-42f6-891a-f53cadee823d';
 const NOW = Date.now();
@@ -93,13 +93,25 @@ describe('the EIDs', () => {
   it('reads the configured cookies instead of the defaults, the first with an ID winning', async () => {
     const settings = { unifiedid: { cookies: ['tdid-a', 'tdid-b'] } };
     expect(vendorEids(await v1('/_sid/v1', ALL, {}, settings))).toEqual([]);
-    expect(vendorEids(await v1('/_sid/v1', `tdid-a=0; tdid-b=${unifiedCookie}`, {}, settings))).toEqual([UNIFIED_EID]);
+    expect(vendorEids(await v1('/_sid/v1', `tdid-a=not-a-uuid; tdid-b=${unifiedCookie}`, {}, settings))).toEqual([UNIFIED_EID]);
   });
 
   it('reads the UID2 SDK\'s cookie, after Prebid.js\'s', async () => {
     const sdk = encodeURIComponent(JSON.stringify({ advertising_token: UID2_SDK, refresh_token: 'r', identity_expires: LATER, refresh_expires: LATER }));
     expect(vendorEids(await v1('/_sid/v1', `__uid_2=${sdk}`, {}, { uid2: {} }))).toEqual([{ source: 'uidapi.com', uids: [{ id: UID2_SDK, atype: 3 }] }]);
     expect(vendorEids(await v1('/_sid/v1', `__uid_2=${sdk}; ${ALL}`, {}, { uid2: {} }))).toEqual([UID2_EID]);
+  });
+
+  it('leaves a vendor out when any of its cookies holds its opt-out, whatever the others hold', async () => {
+    const sdk = encodeURIComponent(JSON.stringify({ advertising_token: UID2_SDK, refresh_token: 'r', identity_expires: LATER, refresh_expires: LATER }));
+    const optOut = encodeURIComponent(JSON.stringify({ latestToken: 'optout' }));
+    expect(vendorEids(await v1('/_sid/v1', `__uid2_advertising_token=${optOut}; __uid_2=${sdk}`, {}, { uid2: {} }))).toEqual([]);
+    expect(vendorEids(await v1('/_sid/v1', `__uid2_advertising_token=${uid2Cookie}; __uid_2=optout`, {}, { uid2: {} }))).toEqual([]);
+    const settings = { id5: { cookies: ['id5id', 'id5id_last'] } };
+    expect(vendorEids(await v1('/_sid/v1', `id5id=0; id5id_last=${id5Cookie}`, {}, settings))).toEqual([]);
+    // An expired token isn't an opt-out: the next cookie is read.
+    const expired = encodeURIComponent(JSON.stringify({ latestToken: { advertising_token: UID2, identity_expires: NOW - 1 } }));
+    expect(vendorEids(await v1('/_sid/v1', `__uid2_advertising_token=${expired}; __uid_2=${sdk}`, {}, { uid2: {} }))).toEqual([{ source: 'uidapi.com', uids: [{ id: UID2_SDK, atype: 3 }] }]);
   });
 
   it('is empty without vendor cookies', async () => {
@@ -118,19 +130,21 @@ describe('vendorUid', () => {
   });
 
   it('never returns an opt-out marker as an ID', () => {
-    for (const vendor of ['criteo', 'unifiedid', 'id5', 'uid2'] as const) expect(vendorUid(vendor, '0', NOW)).toBeUndefined();
-    expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ universal_uid: '0', signature: 'sig' })), NOW)).toBeUndefined();
-    expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ universal_uid: ID5, privacy: { id5_consent: false } })), NOW)).toBeUndefined();
-    expect(vendorUid('unifiedid', encodeURIComponent(JSON.stringify({ TDID: '00000000-0000-0000-0000-000000000000' })), NOW)).toBeUndefined();
-    expect(vendorUid('uid2', encodeURIComponent(JSON.stringify({ originalToken: { advertising_token: UID2, identity_expires: LATER }, latestToken: 'optout' })), NOW)).toBeUndefined();
-    expect(vendorUid('uid2', encodeURIComponent(JSON.stringify({ status: 'optout', identity: 'optout' })), NOW)).toBeUndefined();
-    expect(vendorUid('uid2', encodeURIComponent(JSON.stringify({ advertising_token: 'optout', identity_expires: LATER })), NOW)).toBeUndefined();
-    expect(vendorUid('uid2', 'optout', NOW)).toBeUndefined();
+    for (const vendor of ['criteo', 'unifiedid', 'id5', 'uid2'] as const) expect(vendorUid(vendor, '0', NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ universal_uid: '0', signature: 'sig' })), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ universal_uid: ID5, privacy: { id5_consent: false } })), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('unifiedid', encodeURIComponent(JSON.stringify({ TDID: '00000000-0000-0000-0000-000000000000' })), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('uid2', encodeURIComponent(JSON.stringify({ originalToken: { advertising_token: UID2, identity_expires: LATER }, latestToken: 'optout' })), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('uid2', encodeURIComponent(JSON.stringify({ status: 'optout', identity: 'optout' })), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('uid2', encodeURIComponent(JSON.stringify({ advertising_token: 'optout', identity_expires: LATER })), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('uid2', 'optout', NOW)).toBe(OPT_OUT);
+    expect(vendorUid('criteo', encodeURIComponent(JSON.stringify({ criteoId: '0' })), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('unifiedid', encodeURIComponent(JSON.stringify({ TDID: '0' })), NOW)).toBe(OPT_OUT);
   });
 
   it('leaves out what it can\'t vouch for', () => {
     // ID5's A/B test control group: Prebid.js doesn't expose the ID either.
-    expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ universal_uid: ID5, ab_testing: { result: 'control' } })), NOW)).toBeUndefined();
+    expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ universal_uid: ID5, ab_testing: { result: 'control' } })), NOW)).toBe(OPT_OUT);
     // An expired UID2 token, or one without an expiry (a bare token).
     expect(vendorUid('uid2', encodeURIComponent(JSON.stringify({ latestToken: { advertising_token: UID2, identity_expires: NOW - 1 } })), NOW)).toBeUndefined();
     expect(vendorUid('uid2', encodeURIComponent(JSON.stringify({ latestToken: { advertising_token: UID2 } })), NOW)).toBeUndefined();

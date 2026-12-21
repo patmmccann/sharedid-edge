@@ -143,87 +143,113 @@ function jsonObject(text: string): Record<string, unknown> | undefined {
   }
 }
 
+/** An ID: matches {@link ID_PATTERN} and isn't `0`. */
 function validId(value: unknown): string | undefined {
-  return typeof value === 'string' && ID_PATTERN.test(value) ? value : undefined;
+  return typeof value === 'string' && value !== '0' && ID_PATTERN.test(value) ? value : undefined;
 }
 
 /** A UID: the ID, and its `ext` when the vendor's EID has one. */
-interface Uid {
+export interface Uid {
   readonly id: string;
   readonly ext?: Readonly<Record<string, unknown>>;
 }
 
-/** Criteo's ID: the cookie's value, or `criteoId` in a JSON object, as Prebid.js's `criteoIdSystem` reads it. */
-function criteoId(text: string): Uid | undefined {
+/**
+ * What a vendor cookie holds: a UID; `OPT_OUT`, the vendor's opt-out (or another marker saying not to use the ID),
+ * which rules the vendor out for the request whatever its other cookies hold; or undefined, no ID.
+ */
+export const OPT_OUT = 'optout' as const;
+export type VendorCookie = Uid | typeof OPT_OUT | undefined;
+
+const uid = (id: string | undefined): Uid | undefined => (id === undefined ? undefined : { id });
+
+/** Criteo's ID: the cookie's value, or `criteoId` in a JSON object, as Prebid.js's `criteoIdSystem` reads it; `0` in either is an opt-out. */
+function criteoId(text: string): VendorCookie {
   const object = jsonObject(text);
-  const id = validId(object === undefined ? text : object['criteoId']);
-  return id === undefined ? undefined : { id };
+  const value = object === undefined ? text : object['criteoId'];
+  return value === '0' ? OPT_OUT : uid(validId(value));
 }
 
 /**
- * The Unified ID: `TDID` in the JSON object Prebid.js's `unifiedIdSystem` stores, or a bare TDID; a UUID, and not all
- * zeros (The Trade Desk's opt-out). Its EID has `ext.rtiPartner` `TDID`, as Prebid.js gives it.
+ * The Unified ID: `TDID` in the JSON object Prebid.js's `unifiedIdSystem` stores, or a bare TDID; a UUID. All zeros is
+ * The Trade Desk's opt-out. Its EID has `ext.rtiPartner` `TDID`, as Prebid.js gives it.
  */
-function unifiedId(text: string): Uid | undefined {
+function unifiedId(text: string): VendorCookie {
   const object = jsonObject(text);
   const tdid = object === undefined ? text : object['TDID'];
-  if (typeof tdid !== 'string' || !UUID.test(tdid) || tdid === TDID_OPT_OUT) return undefined;
+  if (tdid === TDID_OPT_OUT || tdid === '0') return OPT_OUT;
+  if (typeof tdid !== 'string' || !UUID.test(tdid)) return undefined;
   return { id: tdid, ext: { rtiPartner: 'TDID' } };
 }
 
 /**
- * The ID5 ID: `universal_uid` in the JSON object Prebid.js's `id5IdSystem` stores. None for ID5's opt-out
- * (`universal_uid` `"0"`, or `privacy.id5_consent` `false`), for a cookie that is just `0`, or for a visitor in an A/B
- * test's control group, to whom Prebid.js doesn't expose the ID either. `ext.linkType` is kept when ID5 sent one.
+ * The ID5 ID: `universal_uid` in the JSON object Prebid.js's `id5IdSystem` stores. An opt-out for ID5's opt-out
+ * (`universal_uid` `"0"`, or `privacy.id5_consent` `false`), and for a visitor in an A/B test's control group, to whom
+ * Prebid.js doesn't expose the ID either. `ext.linkType` is kept when ID5 sent one.
  */
-function id5Id(text: string): Uid | undefined {
+function id5Id(text: string): VendorCookie {
   const object = jsonObject(text);
   if (object === undefined) return undefined;
   const { universal_uid: universal, privacy, ext, ab_testing: abTesting } = object;
-  if (universal === '0' || (isRecord(privacy) && privacy['id5_consent'] === false)) return undefined;
-  if (isRecord(abTesting) && abTesting['result'] === 'control') return undefined;
+  if (universal === '0' || (isRecord(privacy) && privacy['id5_consent'] === false)) return OPT_OUT;
+  if (isRecord(abTesting) && abTesting['result'] === 'control') return OPT_OUT;
   const id = validId(universal);
   if (id === undefined) return undefined;
   const linkType = isRecord(ext) ? ext['linkType'] : undefined;
   return typeof linkType === 'number' && Number.isInteger(linkType) && linkType >= 0 && linkType < 100 ? { id, ext: { linkType } } : { id };
 }
 
-/** The advertising token of a UID2 identity, when it hasn't expired (`identity_expires`, in milliseconds); none for an opt-out. */
-function uid2Token(identity: unknown, now: number): string | undefined {
-  if (!isRecord(identity) || identity['status'] === 'optout') return undefined;
+/** A UID2 identity's advertising token, while `identity_expires` (milliseconds) is in the future; `OPT_OUT` for an opt-out. */
+function uid2Identity(identity: unknown, now: number): VendorCookie {
+  if (identity === OPT_OUT) return OPT_OUT;
+  if (!isRecord(identity)) return undefined;
+  const token = identity['advertising_token'];
+  if (identity['status'] === OPT_OUT || token === OPT_OUT) return OPT_OUT;
   const expires = identity['identity_expires'];
   if (typeof expires !== 'number' || !Number.isFinite(expires) || expires <= now) return undefined;
-  const token = identity['advertising_token'];
-  return token === 'optout' ? undefined : validId(token);
+  return uid(validId(token));
 }
 
 /**
  * The UID2 advertising token: from the object Prebid.js's `uid2IdSystem` stores (`latestToken`), or the identity the
- * UID2 SDK stores. None for an opt-out (`optout` anywhere the module or the SDK writes it), an expired token, or a
- * token with no expiry to check.
+ * UID2 SDK stores. `OPT_OUT` for `optout` anywhere the module or the SDK writes it; none for an expired token or one
+ * with no expiry to check.
  */
-function uid2Id(text: string, now: number): Uid | undefined {
+function uid2Id(text: string, now: number): VendorCookie {
+  if (text === OPT_OUT) return OPT_OUT;
   const object = jsonObject(text);
-  if (object === undefined || object['status'] === 'optout' || object['identity'] === 'optout') return undefined;
-  if ('latestToken' in object) {
-    if (object['latestToken'] === 'optout') return undefined;
-    const token = uid2Token(object['latestToken'], now);
-    return token === undefined ? undefined : { id: token };
-  }
-  const token = uid2Token(isRecord(object['identity']) ? object['identity'] : object, now);
-  return token === undefined ? undefined : { id: token };
+  if (object === undefined) return undefined;
+  if (object['status'] === OPT_OUT || object['identity'] === OPT_OUT) return OPT_OUT;
+  if ('latestToken' in object) return uid2Identity(object['latestToken'], now);
+  return uid2Identity(isRecord(object['identity']) ? object['identity'] : object, now);
 }
 
-/** The ID in one vendor cookie's value, or undefined when it holds none (or the vendor's opt-out). */
-export function vendorUid(vendor: Vendor, raw: string, now: number): Uid | undefined {
+/** What one vendor cookie's value holds: a UID, the vendor's opt-out (`OPT_OUT`; a value of `0` is one), or undefined. */
+export function vendorUid(vendor: Vendor, raw: string, now: number): VendorCookie {
   const text = decoded(raw)?.trim();
-  if (text === undefined || text === '' || text === '0') return undefined;
+  if (text === undefined || text === '') return undefined;
+  if (text === '0') return OPT_OUT;
   switch (vendor) {
     case 'criteo': return criteoId(text);
     case 'unifiedid': return unifiedId(text);
     case 'id5': return id5Id(text);
     case 'uid2': return uid2Id(text, now);
   }
+}
+
+/**
+ * A vendor's UID from its cookies, in order: the first with an ID, unless one of them holds the vendor's opt-out, which
+ * leaves the vendor out whichever cookie it's in.
+ */
+function vendorCookiesUid(vendor: Vendor, names: readonly string[], cookies: ReadonlyMap<string, string>, now: number): Uid | undefined {
+  let found: Uid | undefined;
+  for (const name of names) {
+    const raw = cookies.get(name);
+    const value = raw === undefined ? undefined : vendorUid(vendor, raw, now);
+    if (value === OPT_OUT) return undefined;
+    found ??= value;
+  }
+  return found;
 }
 
 function run({ config, consent, cookies, storage }: ModuleContext): ModuleResult | undefined {
@@ -234,14 +260,10 @@ function run({ config, consent, cookies, storage }: ModuleContext): ModuleResult
   for (const vendor of VENDORS) {
     const names = settings[vendor];
     if (names === undefined || vendorDenial(vendor, consent) !== undefined) continue;
-    for (const name of names) {
-      const raw = cookies.get(name);
-      const uid = raw === undefined ? undefined : vendorUid(vendor, raw, now);
-      if (uid === undefined) continue;
-      const { source, atype } = VENDOR_SPECS[vendor];
-      eids.push({ source, uids: [{ id: uid.id, atype, ...(uid.ext === undefined ? {} : { ext: uid.ext }) }] });
-      break;
-    }
+    const found = vendorCookiesUid(vendor, names, cookies, now);
+    if (found === undefined) continue;
+    const { source, atype } = VENDOR_SPECS[vendor];
+    eids.push({ source, uids: [{ id: found.id, atype, ...(found.ext === undefined ? {} : { ext: found.ext }) }] });
   }
   return eids.length === 0 ? undefined : { eids };
 }

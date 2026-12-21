@@ -45,7 +45,7 @@ Yahoo ConnectID isn't read: its opt-out is kept in `localStorage` only, where th
 
    The Cloudflare Snippet doesn't bundle it.
 
-2. **List it** in `SID_MODULES`, and name the vendors in `SID_MODULE_CONFIG`. A vendor you don't name is never read. `{}` reads its default cookies; `cookies` lists your own (1 to 5 names, read in order, the first with an ID winning):
+2. **List it** in `SID_MODULES`, and name the vendors in `SID_MODULE_CONFIG`. A vendor you don't name is never read. `{}` reads its default cookies; `cookies` lists your own (1 to 5 names, read in order, the first with an ID winning, unless one holds the vendor's opt-out):
 
    ```jsonc
    "vars": {
@@ -109,12 +109,14 @@ With a TC string, wherever the visitor is, each vendor is checked on its own: it
 
 ## Opt-outs
 
-A cookie holding a vendor's opt-out is never returned as an ID:
+A cookie holding a vendor's opt-out is never returned as an ID, and it rules that vendor out for the request: another of the vendor's cookies (UID2's second cookie, or a name you added in `cookies`) isn't used instead. Opt-outs are:
 
 - `id5id` with `universal_uid` `"0"`, or `privacy.id5_consent` `false`; and an ID5 visitor in an A/B test's control group, to whom Prebid.js doesn't expose the ID either;
-- a UID2 `optout` (Prebid.js's `latestToken`, or the SDK's identity or status), and an expired UID2 token;
+- a UID2 `optout` (Prebid.js's `latestToken`, or the SDK's identity or status);
 - an all-zero Unified ID (`00000000-0000-0000-0000-000000000000`);
-- any cookie whose value is `0`, and any value that isn't the vendor's format.
+- any cookie whose value is `0`, and a Criteo `criteoId` of `0`.
+
+A value that isn't the vendor's format, or an expired UID2 token, isn't an opt-out: it gives no ID, and the vendor's next cookie is read.
 
 ## With Prebid.js on the page
 
