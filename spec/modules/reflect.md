@@ -43,6 +43,8 @@ Name `reflect`; no `purposes`, no `gvlid`. It runs only when listed in `SID_MODU
 
   Values are compared and copied, never changed: a restored value is the saved value byte for byte.
 
+  When the request carries the [revocation marker](../SPEC.md#the-id) (storage `{ allowed: true, revoked: true }`), the keeper and the per-cookie backups count as empty: nothing saved before the withdrawal is restored or kept, whatever `prefer` says. The cookies the request carries are reflected and saved as above, so the keeper (or each backup) is rewritten with those values, or deleted.
+
   The keeper is then set with the saved values on every such request, which refreshes its expiry. When nothing is left to save and the request carried a keeper, it's deleted. With no `restore` cookie configured, no keeper is set, and one the request carries is deleted.
 - **Output:** cookies only, so the status is `empty`. Nothing is added to `eids` or `ortb2`, and neither names nor values are reported.
 - **Consent:** the module reflects only when `storage.allowed` is true: not on opt-out, `Sec-GPC: 1`, `coppa=1`, a TC string that doesn't give the SharedID's consent, or GDPR applying without a TC string. It then reflects and restores nothing, and deletes none of the configured cookies, which belong to other scripts. It deletes the keeper cookie, this worker's own store of identifiers, when the request carries it.

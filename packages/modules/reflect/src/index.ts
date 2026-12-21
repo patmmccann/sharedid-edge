@@ -1,4 +1,4 @@
-import { defineModule, TCF_COOKIE, type EdgeModule, type ModuleContext, type ModuleCookie, type ModuleResult } from '@sharedid-edge/core';
+import { defineModule, REVOKED_COOKIE, TCF_COOKIE, type EdgeModule, type ModuleContext, type ModuleCookie, type ModuleResult } from '@sharedid-edge/core';
 
 /**
  * The `reflect` module re-sets first-party cookies that other scripts on the page wrote with `document.cookie` (such as
@@ -26,10 +26,10 @@ export const DEFAULT_BACKUP_SUFFIX = '_backup';
 export const MAX_KEEPER_COOKIE_BYTES = 4096;
 /**
  * Cookies that can't be configured: the SharedID cookies at their default names (the worker refuses its configured
- * names too), `ts-ec` (the `ec` module's, which isn't refreshed by design) and the CMP's TC string (consent records
- * have their own lifetime).
+ * names too), the revocation marker, `ts-ec` (the `ec` module's, which isn't refreshed by design) and the CMP's TC
+ * string (consent records have their own lifetime).
  */
-export const RESERVED_COOKIE_NAMES: readonly string[] = Object.freeze(['_pubcid', '_pubcid_sv', '_pubcid_optout', 'ts-ec', TCF_COOKIE]);
+export const RESERVED_COOKIE_NAMES: readonly string[] = Object.freeze(['_pubcid', '_pubcid_sv', '_pubcid_optout', REVOKED_COOKIE, 'ts-ec', TCF_COOKIE]);
 
 /** One cookie to reflect, from `SID_MODULE_CONFIG.reflect.cookies`. */
 export interface ReflectedCookie {
@@ -444,7 +444,9 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
   }
 
   const restoring = restorable.length > 0;
-  const saved = restoring ? savedValues(header, restorable, keeper) : new Map<string, string>();
+  // After a withdrawal (the revocation marker), values saved before it are never restored: the keeper and the backups
+  // are rewritten with the browser's present values, or deleted.
+  const saved = restoring && storage.revoked !== true ? savedValues(header, restorable, keeper) : new Map<string, string>();
   const cookies: ModuleCookie[] = [];
   const save: [string, string][] = [];
   const nowSeconds = Math.floor(Date.now() / 1000);

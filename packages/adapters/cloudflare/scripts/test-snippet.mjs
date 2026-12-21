@@ -87,7 +87,9 @@ const CONFIGS = {
     SID_MODULES: 'cmp,reflect',
     SID_MODULE_CONFIG: { ...reflect([{ name: 'uid1', maxAgeDays: 365, restore: true }]), cmp: { cookieyes: {}, onetrust: { categories: ['C0004', 'C0002'] }, cookiebot: {}, complianz: {}, iubenda: {}, borlabs: { cookie: 'borlabs-cookie' } } }
   },
-  'gpp (a consent provider) after cmp, and reflect': {
+  // Built --no-tcf: with the TCF decoder, these three modules are just over the Snippet's 32 KB (a US site with GPP
+  // and a non-TCF CMP needs no TCF).
+  'gpp (a consent provider) after cmp, and reflect, without TCF': {
     SID_COOKIE_DOMAIN: 'host-only',
     SID_MODULES: 'cmp,gpp,reflect',
     SID_MODULE_CONFIG: { ...reflect([{ name: 'uid1', maxAgeDays: 365, restore: true }]), cmp: { cookieyes: {} } }
@@ -292,7 +294,7 @@ try {
 
   // 2. The configurations above, with every request, on each host for SID_HOSTS.
   for (const [label, config] of Object.entries(CONFIGS)) {
-    await compare(label, config, REQUESTS, config.SID_HOSTS === undefined ? ['127.0.0.1'] : ['127.0.0.1', 'localhost', 'other.example']);
+    await compare(label, config, REQUESTS, config.SID_HOSTS === undefined ? ['127.0.0.1'] : ['127.0.0.1', 'localhost', 'other.example'], { noTcf: label.endsWith(', without TCF') });
   }
 
   // 3. Invalid configurations fail the Snippet build, with the Worker's message.

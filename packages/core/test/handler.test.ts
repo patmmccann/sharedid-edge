@@ -217,6 +217,66 @@ describe('sync (pixelUrl)', () => {
   });
 });
 
+describe('the revocation marker (_pubcid_rv)', () => {
+  const pairs = (response: Response): string[] => setCookies(response).map(c => `${c.name}=${c.value}`);
+
+  it('with consent, never restores the recovery copy: the old ID is replaced and the marker deleted', async () => {
+    const response = await handler({ SID_COOKIE_DOMAIN: 'example.com' })(get('/_sid/sync', { Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    expect(response.headers.get('X-SharedID-Source')).toBe('minted');
+    expect(pairs(response)).toEqual([`_pubcid=${MINTED}`, `_pubcid_sv=${MINTED}`, '_pubcid_rv=', '_pubcid_rv=']);
+    const marker = setCookies(response).filter(c => c.name === '_pubcid_rv');
+    expect(marker.map(c => [c.attributes.get('max-age'), c.attributes.get('domain')])).toEqual([['0', 'example.com'], ['0', undefined]]);
+  });
+
+  it('adopts a new ID the page minted since, but never a cookie or id equal to the recovery copy', async () => {
+    const fresh = await handler()(get(`/_sid/sync?id=pubcid:${UUID}`, { Cookie: `_pubcid=${OTHER}; _pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    expect(fresh.headers.get('X-SharedID-Source')).toBe('cookie');
+    expect(cookieNamed(fresh, '_pubcid_sv')?.value).toBe(OTHER);
+    const param = await handler()(get(`/_sid/sync?id=pubcid:${OTHER}`, { Cookie: `_pubcid=${UUID}; _pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    expect(param.headers.get('X-SharedID-Source')).toBe('param');
+    expect(cookieNamed(param, '_pubcid')?.value).toBe(OTHER);
+    const old = await handler()(get(`/_sid/v1`, { Cookie: `_pubcid=${UUID}; _pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    expect(old.headers.get('X-SharedID-Source')).toBe('minted');
+    expect((await old.json() as PayloadV1).sharedid).toBe(MINTED);
+  });
+
+  it('without consent, deletes the ID cookies and the marker', async () => {
+    for (const headers of [{ Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1`, 'Sec-GPC': '1' }, { Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1; _pubcid_optout=1` }]) {
+      const response = await handler()(get('/_sid/sync', headers));
+      expect(pairs(response)).toEqual(['_pubcid=', '_pubcid_sv=', '_pubcid_rv=']);
+    }
+    const tcf = await handler()(get('/_sid/v1?gdpr=1', { Cookie: '_pubcid_rv=1' }));
+    expect(pairs(tcf)).toEqual(['_pubcid_rv=']);
+  });
+
+  it('with SID_CREATE=false and nothing new to adopt, deletes the old ID cookies and the marker, and sets no ID', async () => {
+    const response = await handler({ SID_CREATE: 'false' })(get('/_sid/v1', { Cookie: `_pubcid=${UUID}; _pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    expect((await response.json() as PayloadV1).sharedid).toBeUndefined();
+    expect(pairs(response)).toEqual(['_pubcid=', '_pubcid_sv=', '_pubcid_rv=']);
+  });
+
+  it('tells modules, which restore no saved copy either', async () => {
+    let seen: unknown;
+    const spy = defineModule({ name: 'spy', routes: ['v1', 'sync'], run: ({ storage }) => { seen = storage; return undefined; } });
+    await handler({ SID_MODULES: 'spy' }, { modules: [spy] })(get('/_sid/sync', { Cookie: '_pubcid_rv=1' }));
+    expect(seen).toEqual({ allowed: true, revoked: true });
+    await handler({ SID_MODULES: 'spy' }, { modules: [spy] })(get('/_sid/sync'));
+    expect(seen).toEqual({ allowed: true });
+  });
+
+  it('restores from the recovery copy as usual without the marker', async () => {
+    const response = await handler()(get('/_sid/sync', { Cookie: `_pubcid_sv=${UUID}` }));
+    expect(response.headers.get('X-SharedID-Source')).toBe('recovery');
+    expect(cookieNamed(response, '_pubcid_rv')).toBeUndefined();
+  });
+
+  it('refuses a SharedID cookie name equal to the marker', () => {
+    for (const name of ['SID_COOKIE_NAME', 'SID_RECOVERY_COOKIE', 'SID_OPTOUT_COOKIE']) {
+      expect(() => resolveConfig({ SID_COOKIE_DOMAIN: 'host-only', [name]: '_pubcid_rv' })).toThrow('revocation marker');
+    }
+  });
+});
+
 describe('routes', () => {
   it('answers only under the base path, and 404s anything else', async () => {
     expect((await handler()(get('/'))).status).toBe(404);

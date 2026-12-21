@@ -686,6 +686,8 @@ The response's `X-SharedID-Status: denied: <reason>` header shows which.
 
 **The keeper is deleted on `/_sid/sync` and `/_sid/v1` when consent is missing,** if the browser has one. It's the worker's own store of identifiers, so it follows the rule that denied consent deletes the worker's ID cookies, as it does for `_pubcid` and `_pubcid_sv`. Nothing is restored afterwards, even when consent comes back, until the cookies are saved again.
 
+**After a withdrawal or an opt-out, nothing saved before it is restored.** When the request carries the revocation marker, `_pubcid_rv`, which the page leaves when consent is withdrawn ([Consent and opt-out](../../../docs/consent.md#never-restored-across-a-withdrawal)), the module treats the keeper and backups as empty, whatever `prefer` says. It reflects and saves the cookies the browser sends now, and deletes the rest.
+
 **On `/_sid/optout`,** a configured cookie is deleted only if you set `"deleteOnOptOut": true` for it. It's deleted with the configured `Domain` and `HttpOnly`, and only if the browser sent it. The keeper is always deleted (if the browser sent it). This works whether or not `reflect` is in `SID_MODULES`, as long as its settings are still in `SID_MODULE_CONFIG`. Leave `deleteOnOptOut` `false` (the default) unless you're sure the cookie's owner expects it: deleting a cookie that holds an opt-out marker would undo that opt-out.
 
 ## Settings

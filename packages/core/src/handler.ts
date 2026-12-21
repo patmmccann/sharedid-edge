@@ -1,6 +1,6 @@
 import { AUTO_COOKIE_DOMAIN, DEFAULT_CONFIG, type SharedIdEdgeConfig } from './config.js';
 import { HOSTNAME, hostKey } from './hosts.js';
-import { readConsent, storageDecision, storageDecisionWith, unreadableTcString, type ConsentContext, type ConsentSignal, type StorageDecision } from './consent.js';
+import { readConsent, REVOKED_COOKIE, storageDecision, storageDecisionWith, unreadableTcString, type ConsentContext, type ConsentSignal, type StorageDecision } from './consent.js';
 import { cookieValues, parseCookies, serializeCookie, type CookieOptions } from './cookies.js';
 import { checkFetching, forwardDecision, forwardedResponse, forwarder, MAX_FORWARD_BODY_BYTES, moduleFetchLimitMs, ownedPaths, ownerOf, type ForwardDecision, type ForwardFetch, type ModuleFetch, type OwnedPath, type OwnedPaths } from './forwarding.js';
 import { idFromSyncParam, isValidId, mintId } from './id.js';
@@ -231,16 +231,20 @@ function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, in
           return text(429, 'Too many requests');
         }
         const { consent, optedOut, signal } = privacySignals(request, url, platform, cookies, config, registry);
-        const decision: StorageDecision = optedOut ? { allowed: false, reason: 'opt-out' }
+        const decided: StorageDecision = optedOut ? { allowed: false, reason: 'opt-out' }
           : (globalThis as SnippetFlags).__SID_NO_CONSENT_HOOKS__ === true ? storageDecision(config, consent)
             : storageDecisionWith(config, consent, signal);
+        // The revocation marker: the visitor withdrew consent or opted out since the copies were saved, so none of them
+        // is restored.
+        const revoked = cookies.has(REVOKED_COOKIE);
+        const decision: StorageDecision = decided.allowed && revoked ? { allowed: true, revoked: true } : decided;
 
         // The platform's verdict is known before anything runs: with SID_SKIP_BOTS it can rule the ID out up front.
         const platformTraffic = platformTrafficEntries(platform);
         let skipped = decision.allowed && skipsBot(config, mergeTraffic(platformTraffic));
         let state: IdState = NO_ID;
         if (decision.allowed && !skipped) {
-          state = resolveId(config, cookies, route === ROUTES.sync ? idFromSyncParam(url.searchParams.get('id')) : undefined, newId);
+          state = resolveId(config, cookies, route === ROUTES.sync ? idFromSyncParam(url.searchParams.get('id')) : undefined, newId, revoked);
         }
 
         // Modules run on both routes (on /sync, those configured for it). Their traffic reports join the platform's, so
@@ -277,9 +281,14 @@ function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, in
         const setCookies: string[] = [];
         if (state.id !== undefined) {
           setCookies.push(...idCookies(config, state.id, secure, date), ...hostOnlyDuplicates(config, cookieHeader, secure, date));
-        } else if (!decision.allowed && (cookies.has(config.cookieName) || (config.recoveryCookieName !== undefined && cookies.has(config.recoveryCookieName)))) {
+        } else if ((!decision.allowed || revoked) && (cookies.has(config.cookieName) || (config.recoveryCookieName !== undefined && cookies.has(config.recoveryCookieName)))) {
+          // With the revocation marker and no ID set (SID_CREATE=false, or a skipped bot), what's left is from before the
+          // withdrawal: deleted too.
           setCookies.push(...expireIdCookies(config, domains(), secure, date));
         }
+        // The marker is deleted with this response: each branch above replaces or deletes the recovery copy, and modules
+        // that keep copies (reflect) replace or delete theirs on the same storage decision.
+        if (revoked) setCookies.push(...domains().map(domain => serializeCookie(REVOKED_COOKIE, '', { ...cookieOptions(config, secure, false), maxAgeSeconds: 0, domain }, date)));
 
         const response = route === ROUTES.sync
           ? syncResponse({ modules, state, allowed: decision.allowed, config, moduleCookieLines })
@@ -418,13 +427,18 @@ function routeOf(pathname: string, basePath: string): Route | undefined {
  *    is adopted and nobody's ID is reset.
  * 3. The ID Prebid.js sends in `?id=` (on a first visit it calls `pixelUrl` before writing its own cookie).
  * 4. With `create`, a new one.
+ *
+ * With `revoked` (the revocation marker), the recovery copy holds the ID from before the withdrawal: it's never used,
+ * and neither is a cookie or `?id=` equal to it, so the ID is a new one the page minted since, or a new one minted here.
  */
-function resolveId(config: SharedIdEdgeConfig, cookies: ReadonlyMap<string, string>, paramId: string | undefined, newId: () => string): IdState {
+function resolveId(config: SharedIdEdgeConfig, cookies: ReadonlyMap<string, string>, paramId: string | undefined, newId: () => string, revoked: boolean): IdState {
   const recoveryId = config.recoveryCookieName === undefined ? undefined : cookies.get(config.recoveryCookieName);
   const cookieId = cookies.get(config.cookieName);
-  if (isValidId(recoveryId)) return { id: recoveryId, source: recoveryId === cookieId ? 'cookie' : 'recovery' };
-  if (isValidId(cookieId)) return { id: cookieId, source: 'cookie' };
-  if (paramId !== undefined) return { id: paramId, source: 'param' };
+  // The ID from before a withdrawal, which nothing may bring back.
+  const old = revoked ? recoveryId : undefined;
+  if (!revoked && isValidId(recoveryId)) return { id: recoveryId, source: recoveryId === cookieId ? 'cookie' : 'recovery' };
+  if (isValidId(cookieId) && cookieId !== old) return { id: cookieId, source: 'cookie' };
+  if (paramId !== undefined && paramId !== old) return { id: paramId, source: 'param' };
   if (config.create) return { id: newId(), source: 'minted' };
   return { id: undefined, source: undefined };
 }

@@ -134,6 +134,20 @@
         ],
         "onlyListedCookies": true
       }
+    },
+    {
+      "name": "with the revocation marker (_pubcid_rv), restores nothing from a keeper of {_ga}, and deletes the keeper",
+      "request": { "path": "/_sid/sync", "headers": { "cookie": "_sid_keep=eyJfZ2EiOiJHQTEuMS4xMjM0NTY3ODkwLjE3MDAwMDAwMDAifQ; _pubcid_rv=1" } },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          { "name": "_pubcid" },
+          { "name": "_pubcid_sv" },
+          { "name": "_sid_keep", "value": "", "maxAge": 0, "domain": ".example.com", "httpOnly": true },
+          { "name": "_pubcid_rv", "value": "", "maxAge": 0 }
+        ],
+        "onlyListedCookies": true
+      }
     }
   ]
 }

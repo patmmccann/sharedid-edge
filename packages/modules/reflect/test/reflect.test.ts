@@ -113,8 +113,8 @@ describe('settings', () => {
     expect(() => reflectModuleConfig({ cookies: [{ name, maxAgeDays: 1 }] })).toThrow(TypeError);
   });
 
-  it('reserves the SharedID cookies, ts-ec and the TC string cookie', () => {
-    expect([...RESERVED_COOKIE_NAMES].sort()).toEqual(['_pubcid', '_pubcid_optout', '_pubcid_sv', 'euconsent-v2', 'ts-ec']);
+  it('reserves the SharedID cookies, the revocation marker, ts-ec and the TC string cookie', () => {
+    expect([...RESERVED_COOKIE_NAMES].sort()).toEqual(['_pubcid', '_pubcid_optout', '_pubcid_rv', '_pubcid_sv', 'euconsent-v2', 'ts-ec']);
   });
 });
 
@@ -803,5 +803,32 @@ describe('the keeper in the handler', () => {
         try { reflectModuleConfig(config); } catch (error) { expect(String(error)).not.toMatch(/secret_cookie|_ga_backup/); }
       }
     });
+  });
+});
+
+describe('the revocation marker (_pubcid_rv)', () => {
+  const GA = { name: '_ga', maxAgeDays: 400, domain: 'example.com', restore: true };
+  const UID = { name: 'uid1', maxAgeDays: 365, domain: 'example.com', restore: true, prefer: 'backup' };
+  const ga = 'GA1.1.1234567890.1700000000';
+  const call = async (cookie: string, keeper: Record<string, unknown> = {}): Promise<string[]> => {
+    const env = { SID_MODULES: 'reflect', SID_MODULE_CONFIG: JSON.stringify({ reflect: { cookies: [GA, UID], keeper } }) };
+    const response = await createHandler({ config: resolveConfig(env), modules: [reflectModule] })(new Request('https://www.example.com/_sid/sync', { headers: { Cookie: cookie } }));
+    return response.headers.getSetCookie().filter(c => !c.startsWith('_pubcid')).map(c => c.split(';')[0] ?? '');
+  };
+  const keeper = (values: Record<string, string>): string => b64url(JSON.stringify(values));
+
+  it('restores nothing saved before it, whatever prefer says, and keeps only the present values', async () => {
+    const saved = keeper({ _ga: ga, uid1: 'old' });
+    expect(await call(`_sid_keep=${saved}; _pubcid_rv=1`)).toEqual(['_sid_keep=']);
+    expect(await call(`uid1=new; _sid_keep=${saved}; _pubcid_rv=1`)).toEqual(['uid1=new', `_sid_keep=${keeper({ uid1: 'new' })}`]);
+  });
+
+  it('restores as usual without it', async () => {
+    const saved = keeper({ _ga: ga, uid1: 'old' });
+    expect(await call(`uid1=new; _sid_keep=${saved}`)).toEqual([`_ga=${ga}`, 'uid1=old', `_sid_keep=${saved}`]);
+  });
+
+  it('deletes per-cookie backups saved before it', async () => {
+    expect(await call(`_ga_backup=${ga}; uid1=new; uid1_backup=old; _pubcid_rv=1`, { mode: 'per-cookie' })).toEqual(['uid1=new', '_ga_backup=', 'uid1_backup=new']);
   });
 });

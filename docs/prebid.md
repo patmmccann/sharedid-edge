@@ -69,6 +69,24 @@ function sidOptedOut() {
 
 The snippets below and in [server-side GTM](sgtm.md#option-a-add-the-sharedid-to-ga4-events-on-the-page) use it. An opt-out set only in local storage never reaches the worker, so the page is the only place it can be honoured. The one call to make after an opt-out is the opt-out itself: your privacy page's link to `/_sid/optout`. See [Consent and opt-out](consent.md).
 
+### When the visitor withdraws consent or opts out: leave the revocation marker
+
+Script can delete `_pubcid`, but not the worker's `HttpOnly` recovery copy, `_pubcid_sv`, or the copies the [`reflect` module](../packages/modules/reflect/README.md) keeps. They're inert while nothing calls the worker, but if the visitor later opts back in or consents again, the next sync would restore the old ID from them. So when consent is withdrawn, or on an opt-out written by script, delete `_pubcid` and set the revocation marker `_pubcid_rv`, with the lifetime of the recovery copy (`SID_MAX_AGE_DAYS`) and on the same domain (`SID_COOKIE_DOMAIN`). Don't call the worker:
+
+```js
+// From your CMP's withdrawal callback, or next to an opt-out set by script. 'example.com' is SID_COOKIE_DOMAIN.
+function sidRevoke() {
+  const attributes = '; Path=/; Domain=example.com; SameSite=Lax; Secure';
+  document.cookie = '_pubcid=; Max-Age=0' + attributes;
+  document.cookie = '_pubcid_rv=1; Max-Age=' + 365 * 86400 + attributes;   // SID_MAX_AGE_DAYS
+  try { localStorage.removeItem('_pubcid'); localStorage.removeItem('_pubcid_exp'); } catch (e) {}
+}
+```
+
+At the worker's next natural call, the marker makes it delete the old copies instead of restoring them: with consent, it keeps the new ID Prebid.js minted since, or mints one; without consent, it deletes everything. Then it deletes the marker. If nothing calls the worker again, the old copies stay unread until they expire. The [`/_sid/optout` link](consent.md) needs no marker: it deletes the copies itself. See [Consent and opt-out](consent.md#never-restored-across-a-withdrawal).
+
+**Browsers that cap script-written cookies** (Safari keeps them for at most 7 days) may drop the marker before the next call. After that, a sync would restore the old ID. Where that matters, offer the `/_sid/optout` link, whose opt-out cookie is set by the server.
+
 ## Module output: `/_sid/v1`
 
 The SharedID itself needs nothing more. Modules that return data (see [Modules](modules.md)) put it in the `/_sid/v1` payload, as an OpenRTB `ortb2` fragment (the whole payload is in [Responses](responses.md#get-_sidv1-the-id-and-the-modules-output)). On the page, merge it into Prebid.js's first-party data before the auction:

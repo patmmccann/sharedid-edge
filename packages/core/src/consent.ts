@@ -28,6 +28,13 @@ export interface ConsentContext {
 export const TCF_COOKIE = 'euconsent-v2';
 
 /**
+ * The revocation marker: a cookie the page writes when the visitor withdraws consent or opts out, next to deleting the
+ * SharedID cookie. While a request carries it, no saved copy of an earlier ID (the `HttpOnly` recovery copy, a module's
+ * keeper) is restored; the worker deletes it once those copies are replaced or deleted.
+ */
+export const REVOKED_COOKIE = '_pubcid_rv';
+
+/**
  * NO_TCF: `globalThis.__SID_NO_TCF__`, set to `true` with esbuild's `define` by builds that leave the TCF decoder out
  * (`--no-tcf` in the Cloudflare Snippet's build and in `scripts/bundle-adapter.mjs`), so `decodeTcf` compiles away.
  * There a TC string is never decoded: it denies storage and precise location as an unreadable one does, with its own
@@ -61,7 +68,11 @@ export function readConsent(url: URL, headers: Headers, cookies: ReadonlyMap<str
   };
 }
 
-export type StorageDecision = { readonly allowed: true } | { readonly allowed: false; readonly reason: string };
+/**
+ * Whether the worker may store the SharedID. `revoked: true` when storage is allowed and the request carries the
+ * revocation marker (`REVOKED_COOKIE`): identifiers saved before the withdrawal are never restored, only replaced.
+ */
+export type StorageDecision = { readonly allowed: true; readonly revoked?: true } | { readonly allowed: false; readonly reason: string };
 
 /**
  * What a consent provider (a module's `consent` hook, see `EdgeModule`) found on a request: the visitor `granted`

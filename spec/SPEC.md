@@ -45,7 +45,7 @@ Implementations read these settings, normally as environment variables. Defaults
 | `SID_CLIENT_IP_HEADER` | [none] | The request header carrying the visitor's IP address. |
 | `SID_LOCATION_HEADERS` | [none] | JSON object from location field to the request header carrying it; MUST name `country` in trusted-upstream mode. |
 
-The three cookie names (`SID_COOKIE_NAME`, `SID_RECOVERY_COOKIE`, `SID_OPTOUT_COOKIE`) MUST all differ. Invalid configuration MUST fail every request with a 5xx rather than set cookies.
+The three cookie names (`SID_COOKIE_NAME`, `SID_RECOVERY_COOKIE`, `SID_OPTOUT_COOKIE`) MUST all differ, and differ from `_pubcid_rv`, the [revocation marker](#the-id). Invalid configuration MUST fail every request with a 5xx rather than set cookies.
 
 ### Several sites
 
@@ -116,6 +116,14 @@ For `/sync` and `/v1`, when storage is allowed, the ID is the first of:
 2. the **SharedID cookie**, if valid. This adopts existing IDs when the worker is first deployed, so nobody's ID is reset;
 3. the **`id` parameter** (`/sync` only), if valid. On a first visit Prebid.js calls `pixelUrl` before writing its own cookie;
 4. a **new ID**, if `SID_CREATE` is true.
+
+**The revocation marker** `_pubcid_rv` (any value) is a cookie the page writes when the visitor withdraws consent or opts out, as it deletes the SharedID cookie; the implementation never sets it, and only deletes it. It stops an ID saved before the withdrawal from coming back, without any request being made because of the withdrawal: the recovery cookie, and module copies such as the `reflect` module's keeper, are read only at the next `/sync` or `/v1` request. When a `/sync` or `/v1` request carries it:
+
+- if storage is allowed, the recovery cookie MUST NOT be used, and neither may a SharedID cookie or `id` parameter equal to the recovery cookie's value: the ID is the first of the SharedID cookie, the `id` parameter (each if valid and not equal to the recovery cookie's value) and a new ID (if `SID_CREATE` is true). The ID cookies are set with that ID, replacing the recovery cookie. When no ID is set (`SID_CREATE` false with nothing to adopt, or a [skipped bot](#skipping-bots)), the ID cookies the request carries MUST be deleted, as when storage isn't allowed: whatever is left is from before the withdrawal. The storage decision modules get is `{ allowed: true, revoked: true }`, and a module MUST NOT restore an identifier it saved before (see [the `reflect` module](modules/reflect.md));
+- if storage isn't allowed, the ID cookies are deleted as always (see [Cookies](#cookies));
+- either way, the response MUST delete the marker, as the ID cookies are deleted: an empty value and `Max-Age=0`, on `SID_COOKIE_DOMAIN` and host-only (with `auto`, on every domain it could be on).
+
+The marker MUST NOT be configured as `SID_COOKIE_NAME`, `SID_RECOVERY_COOKIE` or `SID_OPTOUT_COOKIE`.
 
 ## Cookies
 
