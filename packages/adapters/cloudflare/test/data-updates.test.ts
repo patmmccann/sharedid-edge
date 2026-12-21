@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { env } from 'cloudflare:workers';
 import { refreshData, SnapshotCache, type SnapshotStore, type UpdateSource } from '@sharedid-edge/data-updates';
 import { kvStore, r2Store } from '@sharedid-edge/data-updates/cloudflare';
 
@@ -26,4 +27,27 @@ it('validates and hashes snapshots inside workerd, with Workers-compatible stora
   const cache = new SnapshotCache(store, 'list', source.validate);
   expect(await cache.reload()).toBe(true);
   expect(cache.current?.data).toBe('fixture');
+});
+
+function r2Bucket(value: unknown): R2Bucket {
+  if (typeof value !== 'object' || value === null || !('put' in value) || !('get' in value) || !('delete' in value)) {
+    throw new TypeError('Missing SID_TEST_DATA bucket');
+  }
+  return value as R2Bucket; // The test bucket binding from vitest.config.ts, whose methods were checked above.
+}
+
+it('publishes R2 manifests only over the version read, against the Workers runtime\'s R2', async () => {
+  const store = r2Store(r2Bucket(Reflect.get(env, 'SID_TEST_DATA')));
+  const key = 'list/current.json';
+  expect(await store.getVersioned?.(key)).toBeUndefined();
+  expect(await store.putIfVersion?.(key, 'first', undefined)).toBe(true);
+  expect(await store.putIfVersion?.(key, 'again', undefined)).toBe(false);
+  const read = await store.getVersioned?.(key);
+  expect(read?.value).toBe('first');
+  expect(await store.putIfVersion?.(key, 'second', read?.version)).toBe(true);
+  // A write that was sent with the version read before 'second' is refused.
+  expect(await store.putIfVersion?.(key, 'stale', read?.version)).toBe(false);
+  expect(await store.get(key)).toBe('second');
+  await store.delete(key);
+  expect(await store.get(key)).toBeUndefined();
 });
