@@ -828,6 +828,17 @@ describe('the revocation marker (_pubcid_rv)', () => {
     expect(await call(`uid1=new; _sid_keep=${saved}`)).toEqual([`_ga=${ga}`, 'uid1=old', `_sid_keep=${saved}`]);
   });
 
+  it('deletes the keeper on a /sync reflect doesn\'t run on, so a later /v1 restores nothing', async () => {
+    const env = { SID_MODULES: 'reflect', SID_SYNC_MODULES: 'none', SID_MODULE_CONFIG: JSON.stringify({ reflect: { cookies: [UID] } }) };
+    const handler = createHandler({ config: resolveConfig(env), modules: [reflectModule] });
+    const saved = keeper({ uid1: 'old' });
+    const sync = await handler(new Request('https://www.example.com/_sid/sync', { headers: { Cookie: `_sid_keep=${saved}; _pubcid_rv=1` } }));
+    expect(sync.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => c?.startsWith('_sid_keep') === true || c?.startsWith('_pubcid_rv') === true)).toEqual(['_sid_keep=', '_pubcid_rv=']);
+    // The browser has neither now; /v1 has nothing to restore. Had the keeper survived, it would restore uid1=old.
+    const v1 = await handler(new Request('https://www.example.com/_sid/v1'));
+    expect(v1.headers.getSetCookie().filter(c => c.startsWith('uid1='))).toEqual([]);
+  });
+
   it('deletes per-cookie backups saved before it', async () => {
     expect(await call(`_ga_backup=${ga}; uid1=new; uid1_backup=old; _pubcid_rv=1`, { mode: 'per-cookie' })).toEqual(['uid1=new', '_ga_backup=', 'uid1_backup=new']);
   });

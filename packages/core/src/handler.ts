@@ -4,7 +4,7 @@ import { readConsent, REVOKED_COOKIE, storageDecision, storageDecisionWith, unre
 import { cookieValues, parseCookies, serializeCookie, type CookieOptions } from './cookies.js';
 import { checkFetching, forwardDecision, forwardedResponse, forwarder, MAX_FORWARD_BODY_BYTES, moduleFetchLimitMs, ownedPaths, ownerOf, type ForwardDecision, type ForwardFetch, type ModuleFetch, type OwnedPath, type OwnedPaths } from './forwarding.js';
 import { idFromSyncParam, isValidId, mintId } from './id.js';
-import { consentDenial, consentSignal, deepMerge, ModuleRegistry, optOutCookies, runModules, type EdgeModule, type ModuleCookie, type ModuleRunOutput } from './modules.js';
+import { consentDenial, consentSignal, deepMerge, ModuleRegistry, optOutCookies, revokedCookies, runModules, type EdgeModule, type ModuleCookie, type ModuleRunOutput } from './modules.js';
 import { trimEnd } from './text.js';
 import { mergeTraffic, skipsBot, trafficReport, type TrafficEntry, type TrafficSignal } from './traffic.js';
 import type { Eid, PayloadV1, PlatformInfo } from './types.js';
@@ -286,9 +286,15 @@ function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, in
           // withdrawal: deleted too.
           setCookies.push(...expireIdCookies(config, domains(), secure, date));
         }
-        // The marker is deleted with this response: each branch above replaces or deletes the recovery copy, and modules
-        // that keep copies (reflect) replace or delete theirs on the same storage decision.
-        if (revoked) setCookies.push(...domains().map(domain => serializeCookie(REVOKED_COOKIE, '', { ...cookieOptions(config, secure, false), maxAgeSeconds: 0, domain }, date)));
+        // The marker is deleted with this response: each branch above replaces or deletes the recovery copy, modules that
+        // ran replace or delete their saved copies on the same storage decision, and those of modules that didn't run or
+        // failed are deleted here.
+        if (revoked) {
+          setCookies.push(
+            ...revokedCookies(registry, config, modules.reports).filter(cookie => cookies.has(cookie.name)).flatMap(moduleCookieLines),
+            ...domains().map(domain => serializeCookie(REVOKED_COOKIE, '', { ...cookieOptions(config, secure, false), maxAgeSeconds: 0, domain }, date))
+          );
+        }
 
         const response = route === ROUTES.sync
           ? syncResponse({ modules, state, allowed: decision.allowed, config, moduleCookieLines })

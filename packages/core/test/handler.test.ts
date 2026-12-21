@@ -264,6 +264,21 @@ describe('the revocation marker (_pubcid_rv)', () => {
     expect(seen).toEqual({ allowed: true });
   });
 
+  it('deletes the saved copies of a module that didn\'t run (SID_SYNC_MODULES) or failed, and only with the marker', async () => {
+    const keeper = (run: () => undefined): ReturnType<typeof defineModule> => defineModule({ name: 'keeper', routes: ['v1', 'sync'], run, revokedCookies: () => [{ name: 'kept', value: '', maxAgeSeconds: 0, httpOnly: true }] });
+    const quiet = keeper(() => undefined);
+    const failing = keeper(() => { throw new Error('boom'); });
+    const names = (response: Response): string[] => setCookies(response).map(c => c.name).filter(n => !n.startsWith('_pubcid_s') && n !== '_pubcid');
+    expect(names(await handler({ SID_MODULES: 'keeper', SID_SYNC_MODULES: 'none' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: 'kept=x; _pubcid_rv=1' })))).toEqual(['kept', '_pubcid_rv']);
+    expect(names(await handler({ SID_MODULES: 'keeper' }, { modules: [failing] })(get('/_sid/sync', { Cookie: 'kept=x; _pubcid_rv=1' })))).toEqual(['kept', '_pubcid_rv']);
+    // Denied: the same, since the marker goes either way.
+    expect(names(await handler({ SID_MODULES: 'keeper', SID_SYNC_MODULES: 'none' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: 'kept=x; _pubcid_rv=1', 'Sec-GPC': '1' })))).toEqual(['kept', '_pubcid_rv']);
+    // It ran: its own run decides. Without the marker, or a cookie the browser didn't send: nothing.
+    expect(names(await handler({ SID_MODULES: 'keeper' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: 'kept=x; _pubcid_rv=1' })))).toEqual(['_pubcid_rv']);
+    expect(names(await handler({ SID_MODULES: 'keeper', SID_SYNC_MODULES: 'none' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: 'kept=x' })))).toEqual([]);
+    expect(names(await handler({ SID_MODULES: 'keeper', SID_SYNC_MODULES: 'none' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: '_pubcid_rv=1' })))).toEqual(['_pubcid_rv']);
+  });
+
   it('restores from the recovery copy as usual without the marker', async () => {
     const response = await handler()(get('/_sid/sync', { Cookie: `_pubcid_sv=${UUID}` }));
     expect(response.headers.get('X-SharedID-Source')).toBe('recovery');

@@ -503,6 +503,12 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
   return cookies.length === 0 ? undefined : { cookies };
 }
 
+/** Deletions of the keeper's store in both forms, whichever is configured: either may be left from before a mode change. */
+function savedCopies(config: Readonly<Record<string, unknown>>): ModuleCookie[] {
+  const { cookies, keeper } = reflectModuleConfig(config);
+  return [keeperCookie(keeper, '', 0), ...cookies.filter(c => keeper.backedUp.includes(c.name)).map(c => backupCookie(c, keeper, '', 0))];
+}
+
 /**
  * The `reflect` module. Off until listed in `SID_MODULES`; configured with `SID_MODULE_CONFIG.reflect.cookies`. It sets
  * cookies only, so its status is `empty`.
@@ -515,12 +521,9 @@ export const reflectModule: EdgeModule = defineModule({
   // Only cookies the publisher marked: by default, opting out of the SharedID leaves other parties' cookies alone. The
   // keeper is this worker's own, so it's always deleted (core deletes only cookies the browser sent).
   optOutCookies: config => {
-    const { cookies, keeper } = reflectModuleConfig(config);
-    // The keeper's store in both forms, whichever is configured: either may be left from before a mode change.
-    return [
-      ...cookies.filter(c => c.deleteOnOptOut).map(c => moduleCookie(c, '', 0)),
-      keeperCookie(keeper, '', 0),
-      ...cookies.filter(c => keeper.backedUp.includes(c.name)).map(c => backupCookie(c, keeper, '', 0))
-    ];
-  }
+    const { cookies } = reflectModuleConfig(config);
+    return [...cookies.filter(c => c.deleteOnOptOut).map(c => moduleCookie(c, '', 0)), ...savedCopies(config)];
+  },
+  // With the revocation marker on a request it didn't run on (SID_SYNC_MODULES), or failed on: the keeper and backups.
+  revokedCookies: savedCopies
 });

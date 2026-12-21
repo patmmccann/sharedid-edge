@@ -193,6 +193,14 @@ export interface EdgeModule {
    */
   optOutCookies?(config: Readonly<Record<string, unknown>>): readonly ModuleCookie[];
   /**
+   * The cookies holding identifiers the module saved and may restore (the `reflect` module's keeper), given its
+   * `SID_MODULE_CONFIG` entry. On a `/sync` or `/v1` request with the revocation marker, core deletes those the browser
+   * sent for each module in `SID_MODULES` that didn't run there or failed (not on that route, `SID_SYNC_MODULES`, an
+   * error or a time-out), since the marker is deleted with that response and nothing saved before it may come back.
+   * Each must have `maxAgeSeconds: 0`.
+   */
+  revokedCookies?(config: Readonly<Record<string, unknown>>): readonly ModuleCookie[];
+  /**
    * Makes it a forwarding module: it owns the paths its settings name, outside the base path, and answers requests
    * under them by passing them on to the hosts it declares, through core (spec: "Forwarding modules"). Off unless it's in
    * `SID_MODULES` and configured; the adapter must support forwarding (`HandlerOptions.forwardFetch`).
@@ -282,18 +290,32 @@ export class ModuleRegistry {
  * that isn't a valid deletion, is left out; the others still apply.
  */
 export function optOutCookies(registry: ModuleRegistry, config: SharedIdEdgeConfig): ModuleCookie[] {
+  return deletions(registry.modules(), config, (module, settings) => module.optOutCookies?.(settings));
+}
+
+/**
+ * The saved copies (`revokedCookies`) of the modules in `SID_MODULES` that didn't run, or failed, on a request with the
+ * revocation marker: `reports` is that request's module reports.
+ */
+export function revokedCookies(registry: ModuleRegistry, config: SharedIdEdgeConfig, reports: Readonly<Record<string, ModuleReport>>): ModuleCookie[] {
+  const ran = (name: string): boolean => reports[name]?.status === 'ok' || reports[name]?.status === 'empty';
+  const listed = config.modules.flatMap(name => ran(name) ? [] : [registry.get(name)].filter(m => m !== undefined));
+  return deletions(listed, config, (module, settings) => module.revokedCookies?.(settings));
+}
+
+/** The deletions `hook` gives for each module (undefined for a module without one); a module whose hook fails gives none. */
+function deletions(modules: Iterable<EdgeModule>, config: SharedIdEdgeConfig, hook: (module: EdgeModule, settings: Readonly<Record<string, unknown>>) => readonly ModuleCookie[] | undefined): ModuleCookie[] {
   const cookies: ModuleCookie[] = [];
-  for (const module of registry.modules()) {
-    if (module.optOutCookies === undefined) continue;
+  for (const module of modules) {
     try {
-      const deletions = module.optOutCookies(config.moduleConfig[module.name] ?? {});
-      for (const cookie of deletions) {
+      const found = hook(module, config.moduleConfig[module.name] ?? {}) ?? [];
+      for (const cookie of found) {
         checkModuleCookie(cookie, config);
-        if (cookie.maxAgeSeconds !== 0) throw new TypeError('opt-out cookies must be deletions');
+        if (cookie.maxAgeSeconds !== 0) throw new TypeError('these cookies must be deletions');
       }
-      cookies.push(...deletions);
+      cookies.push(...found);
     } catch {
-      // Nothing about the failure is returned; the rest of the opt-out still applies.
+      // Nothing about the failure is returned; the rest still applies.
     }
   }
   return cookies;
