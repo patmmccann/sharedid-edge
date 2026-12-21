@@ -498,7 +498,8 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Limitations>>> = {
       'without cookie_domain, host-only',
       "a site's fixed domain wins over the deployment's auto",
       'a module cookie on "domain": "auto" follows cookie_domain',
-      'opt-out deletes the ID cookies on the site and every domain above it'
+      'opt-out deletes the ID cookies on the site and every domain above it',
+      "with the revocation marker and no cookie_domain, the new ID is host-only and old copies on the site's domains are deleted"
     ]),
     ...limited('module-reflect-keeper.json', COOKIES_TWICE, [
       'saves present cookies in the keeper, {_ga, _gcl_au} in configured order, and refreshes them',

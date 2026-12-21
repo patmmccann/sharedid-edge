@@ -223,9 +223,22 @@ describe('the revocation marker (_pubcid_rv)', () => {
   it('with consent, never restores the recovery copy: the old ID is replaced and the marker deleted', async () => {
     const response = await handler({ SID_COOKIE_DOMAIN: 'example.com' })(get('/_sid/sync', { Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1` }));
     expect(response.headers.get('X-SharedID-Source')).toBe('minted');
-    expect(pairs(response)).toEqual([`_pubcid=${MINTED}`, `_pubcid_sv=${MINTED}`, '_pubcid_rv=', '_pubcid_rv=']);
+    // The new ID on the domain; a host-only copy of either, from before the withdrawal, deleted.
+    expect(pairs(response)).toEqual([`_pubcid=${MINTED}`, `_pubcid_sv=${MINTED}`, '_pubcid=', '_pubcid_sv=', '_pubcid_rv=', '_pubcid_rv=']);
     const marker = setCookies(response).filter(c => c.name === '_pubcid_rv');
     expect(marker.map(c => [c.attributes.get('max-age'), c.attributes.get('domain')])).toEqual([['0', 'example.com'], ['0', undefined]]);
+  });
+
+  it('with SID_COOKIE_DOMAIN=auto, deletes copies on every other domain, so none from before the withdrawal outlives the marker', async () => {
+    const response = await handler({ SID_COOKIE_DOMAIN: 'auto' })(get('/_sid/v1', { Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    const where = (name: string): (string | undefined)[] => setCookies(response).filter(c => c.name === name && c.value === '').map(c => c.attributes.get('domain'));
+    // Set host-only (no cookie_domain), so every domain copy goes: www.example.com and example.com.
+    expect(cookieNamed(response, '_pubcid_sv')?.value).toBe(MINTED);
+    expect(where('_pubcid_sv')).toEqual(['www.example.com', 'example.com']);
+    expect(where('_pubcid')).toEqual(['www.example.com', 'example.com']);
+    // The next request, with what's left (the new host-only copy), keeps the new ID.
+    const next = await handler({ SID_COOKIE_DOMAIN: 'auto' })(get('/_sid/v1', { Cookie: `_pubcid_sv=${MINTED}` }));
+    expect((await next.json() as PayloadV1).sharedid).toBe(MINTED);
   });
 
   it('adopts a new ID the page minted since, but never a cookie or id equal to the recovery copy', async () => {

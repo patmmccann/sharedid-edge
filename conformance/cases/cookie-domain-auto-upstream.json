@@ -1,6 +1,6 @@
 {
   "$schema": "../case-file.schema.json",
-  "description": "SID_COOKIE_DOMAIN=auto in trusted-upstream mode, an upstream operator's endpoint serving several publishers: cookie_domain is checked against the publisher's site, the forwarded host (X-Forwarded-Host), never the endpoint's own, and only on requests with the secret. Each site in SID_HOSTS gets its own domain; a site's fixed SID_COOKIE_DOMAIN wins over the deployment's auto. The reflect module's uid1 is on \"domain\": \"auto\" too. Targets that don't support trusted-upstream mode list this file as a limitation, as they do trusted-upstream.json.",
+  "description": "SID_COOKIE_DOMAIN=auto in trusted-upstream mode, an upstream operator's endpoint serving several publishers: cookie_domain is checked against the publisher's site, the forwarded host (X-Forwarded-Host), never the endpoint's own, and only on requests with the secret. Each site in SID_HOSTS gets its own domain; a site's fixed SID_COOKIE_DOMAIN wins over the deployment's auto. The reflect module's uid1 is on \"domain\": \"auto\" too. With the revocation marker (_pubcid_rv), the ID cookies are deleted on every domain but the one the new ID is set on. Targets that don't support trusted-upstream mode list this file as a limitation, as they do trusted-upstream.json.",
   "config": {
     "SID_UPSTREAM_SECRETS": "[\"conformance-upstream-0123456789abcdef0123456789abcdef\"]",
     "SID_LOCATION_HEADERS": "{\"country\":\"x-sid-country\"}",
@@ -425,6 +425,80 @@
           },
           {
             "name": "_pubcid_sv",
+            "value": "",
+            "maxAge": 0,
+            "domain": "example.com"
+          }
+        ],
+        "onlyListedCookies": true
+      }
+    },
+    {
+      "name": "with the revocation marker and no cookie_domain, the new ID is host-only and old copies on the site's domains are deleted",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "x-sid-upstream-auth": "conformance-upstream-0123456789abcdef0123456789abcdef",
+          "x-forwarded-host": "www.example.com",
+          "x-sid-country": "US",
+          "cookie": "_pubcid_sv=c29cb2ae-769d-42f6-891a-f53cadee823d; _pubcid_rv=1"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "x-sharedid-source": "minted",
+          "x-sharedid-cookie-domain": "host-only: no cookie_domain"
+        },
+        "cookies": [
+          {
+            "name": "_pubcid",
+            "valuePattern": "^(?!c29cb2ae-769d-42f6-891a-f53cadee823d$)[0-9a-f-]{36}$",
+            "domain": ""
+          },
+          {
+            "name": "_pubcid_sv",
+            "valuePattern": "^(?!c29cb2ae-769d-42f6-891a-f53cadee823d$)[0-9a-f-]{36}$",
+            "domain": ""
+          },
+          {
+            "name": "_pubcid",
+            "value": "",
+            "maxAge": 0,
+            "domain": "www.example.com"
+          },
+          {
+            "name": "_pubcid_sv",
+            "value": "",
+            "maxAge": 0,
+            "domain": "www.example.com"
+          },
+          {
+            "name": "_pubcid",
+            "value": "",
+            "maxAge": 0,
+            "domain": "example.com"
+          },
+          {
+            "name": "_pubcid_sv",
+            "value": "",
+            "maxAge": 0,
+            "domain": "example.com"
+          },
+          {
+            "name": "_pubcid_rv",
+            "value": "",
+            "maxAge": 0,
+            "domain": ""
+          },
+          {
+            "name": "_pubcid_rv",
+            "value": "",
+            "maxAge": 0,
+            "domain": "www.example.com"
+          },
+          {
+            "name": "_pubcid_rv",
             "value": "",
             "maxAge": 0,
             "domain": "example.com"

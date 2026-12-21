@@ -280,7 +280,10 @@ function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, in
 
         const setCookies: string[] = [];
         if (state.id !== undefined) {
-          setCookies.push(...idCookies(config, state.id, secure, date), ...hostOnlyDuplicates(config, cookieHeader, secure, date));
+          setCookies.push(...idCookies(config, state.id, secure, date),
+            // With the marker, a copy from before the withdrawal may sit on another domain (host-only, or with auto a
+            // parent's), which the new cookies don't replace: deleted on each, so none outlives the marker.
+            ...revoked ? expireIdCookies(config, domains().filter(domain => domain !== config.cookieDomain), secure, date) : hostOnlyDuplicates(config, cookieHeader, secure, date));
         } else if ((!decision.allowed || revoked) && (cookies.has(config.cookieName) || (config.recoveryCookieName !== undefined && cookies.has(config.recoveryCookieName)))) {
           // With the revocation marker and no ID set (SID_CREATE=false, or a skipped bot), what's left is from before the
           // withdrawal: deleted too.
