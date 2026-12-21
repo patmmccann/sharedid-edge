@@ -243,7 +243,7 @@ Two ways to give tags in your server container the SharedID, and `/_sid/v1`'s ot
 | --- | --- | --- |
 | Change to the page | A few lines before the Google tag | None |
 | Change to sGTM | An Event Data variable | Import [the variable template](../templates/sgtm/README.md) |
-| What sGTM gets | Anything `/_sid/v1` returns: the SharedID, `ortb2.device.geo.country`, the traffic signal | The SharedID |
+| What sGTM gets | Anything `/_sid/v1` returns: the SharedID, `ortb2.device.geo.country`, the traffic signal, and, with the [`vendor-ids` module](../packages/modules/vendor-ids/README.md), the vendor IDs already in first-party cookies as EIDs | The SharedID |
 | Needs | Nothing more | `_pubcid` reaching the tagging server's host |
 | Also goes to Google Analytics | Yes, unless you exclude it (below) | No |
 

@@ -48,6 +48,8 @@
     { "path": "packages/modules/tag-gateway/test" },
     { "path": "packages/modules/ua" },
     { "path": "packages/modules/ua/test" },
+    { "path": "packages/modules/vendor-ids" },
+    { "path": "packages/modules/vendor-ids/test" },
     { "path": "packages/vendor-modules/dbip" },
     { "path": "packages/vendor-modules/dbip/test" },
     { "path": "packages/vendor-modules/ec" },

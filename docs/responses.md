@@ -169,6 +169,23 @@ With the [`bot` module](../packages/modules/bot/README.md) (`SID_MODULES=bot`), 
 }
 ```
 
+With the opt-in [`vendor-ids` module](../packages/modules/vendor-ids/README.md) (`SID_MODULES=vendor-ids`), configured for Criteo and ID5, a visitor whose browser already has Criteo's `cto_bidid` and ID5's `id5id` cookies (written by Prebid.js's User ID modules) gets those IDs as **EIDs** after the SharedID's, each with the `source` and `atype` Prebid.js gives it. Real output:
+
+```json
+{
+  "v": 1,
+  "sharedid": "c29cb2ae-769d-42f6-891a-f53cadee823d",
+  "eids": [
+    { "source": "pubcid.org", "uids": [{ "id": "c29cb2ae-769d-42f6-891a-f53cadee823d", "atype": 1 }] },
+    { "source": "criteo.com", "uids": [{ "id": "Tc2lEF9kWkM1a1Ywd3hReEJ3VGtPNFZjQWlXSE0lM0QlM0Q", "atype": 1 }] },
+    { "source": "id5-sync.com", "uids": [{ "id": "ID5*Xk3sPqL9uYw2", "atype": 1, "ext": { "linkType": 2 } }] }
+  ],
+  "ext": { "modules": { "vendor-ids": { "ms": 1, "status": "ok" } } }
+}
+```
+
+- Each vendor is returned only when its own consent allows it: never with GPC, COPPA, the opt-out cookie, a consent provider's refusal, a US Privacy or GPP US opt-out, or where GDPR applies without a TC string; with a TC string, only for a vendor with its own TCF vendor consent. A cookie holding the vendor's opt-out (`id5id` with `universal_uid` `"0"`, a UID2 `optout`) gives no EID. The vendors, cookie formats and rules are in the [module's README](../packages/modules/vendor-ids/README.md).
+
 With the opt-in [`encrypted-ip` module](../packages/modules/encrypted-ip/README.md) (`SID_MODULES=encrypted-ip`), configured for Google and two Prebid Server hosts (the second host's key, with a `max-age` of an hour, fetched two hours earlier), and an IPv4 visitor, the address is returned **encrypted**, once per recipient, in `eip`, never in `ortb2`. Real output:
 
 ```json
@@ -198,7 +215,7 @@ With the opt-in [`encrypted-ip` module](../packages/modules/encrypted-ip/README.
 | --- | --- |
 | `v` | Payload version, `1`. |
 | `sharedid` | The SharedID. Absent when storage isn't allowed (opt-out, GPC, COPPA, consent), or for a bot with `SID_SKIP_BOTS`. |
-| `eids` | OpenRTB `user.ext.eids`: the SharedID as `pubcid.org` (`atype` 1), then any IDs from modules. `[]` when there are none. |
+| `eids` | OpenRTB `user.ext.eids`: the SharedID as `pubcid.org` (`atype` 1), then any IDs from modules, each with its vendor's `source` and `atype`. `[]` when there are none. |
 | `ortb2` | An OpenRTB 2.x first-party data fragment, merged from every module's output in `SID_MODULES` order, plus the traffic signal in `device.ext.traffic` (which the worker writes from every module's report and, on Cloudflare with Bot Management, the platform's verdict). Absent when there's nothing to return. Pass it to `pbjs.mergeConfig({ ortb2 })`. |
 | `eip` | The client IP encrypted per recipient, from the [`encrypted-ip`](../packages/modules/encrypted-ip/README.md) module: `google`, and `pbs` keyed by Prebid Server host (experimental), each `{ value, kid, stale? }`. Absent when there's none. Pass each value to its recipient only, never in `ortb2`. |
 | `ext.modules` | One entry per module in `SID_MODULES`: `ms` (time taken) and `status`: `ok` (it returned data), `empty` (nothing to add, for example consent rules out the IP), `skipped` (with a `reason`, such as `not installed` for a name the worker doesn't have), `error` or `timeout`. An optional `stale: true` flag marks missing or old reference data; usable last-good output may still contribute. A [forwarding module](modules.md#modules-that-forward-data) (`tag-gateway`) adds `forwards`: whether this visitor's requests to its paths are passed on, `true` or `false`, and nothing about them. Error details are never returned. See [Scheduled data updates](data-updates.md). |

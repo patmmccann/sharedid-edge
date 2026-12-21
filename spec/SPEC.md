@@ -407,6 +407,7 @@ Each module's behaviour is specified in its own file under [`modules/`](modules)
   - [The `reflect` module](modules/reflect.md)
   - [The `tag-gateway` module](modules/tag-gateway.md)
   - [The `ua` module](modules/ua.md)
+  - [The `vendor-ids` module](modules/vendor-ids.md)
 - **Vendor modules** (`packages/vendor-modules/`):
   - [The `dbip` module](modules/dbip.md)
   - [The `ec` module](modules/ec.md)
