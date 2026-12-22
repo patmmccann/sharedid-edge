@@ -169,22 +169,7 @@ With the [`bot` module](../packages/modules/bot/README.md) (`SID_MODULES=bot`), 
 }
 ```
 
-With the opt-in [`vendor-ids` module](../packages/modules/vendor-ids/README.md) (`SID_MODULES=vendor-ids`), configured for Criteo and ID5, a visitor whose browser already has Criteo's `cto_bidid` and ID5's `id5id` cookies (written by Prebid.js's User ID modules) gets those IDs as **EIDs** after the SharedID's, each with the `source` and `atype` Prebid.js gives it. Real output:
-
-```json
-{
-  "v": 1,
-  "sharedid": "c29cb2ae-769d-42f6-891a-f53cadee823d",
-  "eids": [
-    { "source": "pubcid.org", "uids": [{ "id": "c29cb2ae-769d-42f6-891a-f53cadee823d", "atype": 1 }] },
-    { "source": "criteo.com", "uids": [{ "id": "Tc2lEF9kWkM1a1Ywd3hReEJ3VGtPNFZjQWlXSE0lM0QlM0Q", "atype": 1 }] },
-    { "source": "id5-sync.com", "uids": [{ "id": "ID5*Xk3sPqL9uYw2", "atype": 1, "ext": { "linkType": 2 } }] }
-  ],
-  "ext": { "modules": { "vendor-ids": { "ms": 1, "status": "ok" } } }
-}
-```
-
-- Each vendor is returned only when its own consent allows it: never with GPC, COPPA, the opt-out cookie, a consent provider's refusal, a US Privacy or GPP US opt-out, or where GDPR applies without a TC string; with a TC string, only for a vendor with its own TCF vendor consent. A cookie holding the vendor's opt-out (`id5id` with `universal_uid` `"0"`, a UID2 `optout`) gives no EID. The vendors, cookie formats and rules are in the [module's README](../packages/modules/vendor-ids/README.md).
+The opt-in [`vendor-ids` module](../packages/modules/vendor-ids/README.md) (`SID_MODULES=vendor-ids`) adds the IDs vendors already keep in first-party cookies (Criteo, Unified ID, ID5, UID2) to `eids`, after the SharedID's, each only when its vendor's consent allows it; its README has the response examples and consent rules.
 
 With the opt-in [`encrypted-ip` module](../packages/modules/encrypted-ip/README.md) (`SID_MODULES=encrypted-ip`), configured for Google and two Prebid Server hosts (the second host's key, with a `max-age` of an hour, fetched two hours earlier), and an IPv4 visitor, the address is returned **encrypted**, once per recipient, in `eip`, never in `ortb2`. Real output:
 
