@@ -160,6 +160,7 @@ const prevalidated = settings.hosts === undefined
 // Only code these settings can't reach is gated: each flag is derived from every configuration the Snippet serves.
 const served = prevalidated.hosts === undefined ? [prevalidated.config] : [...prevalidated.hosts.values()];
 const reflectCookies = served.flatMap(c => c.moduleConfig['reflect']?.cookies ?? []);
+const { OPT_OUT_MARKER_COOKIES } = await import(MODULES.reflect[0]);
 const unused = {
   // One configuration, for every host: no SID_HOSTS (a Snippet has no other source of per-host settings).
   HOSTS: prevalidated.hosts === undefined,
@@ -167,6 +168,8 @@ const unused = {
   REFLECT_OLDER: reflectCookies.every(c => c.prefer !== 'older'),
   // Sites that don't run reflect get {} (no keeper), and it throws before reaching per-cookie code.
   REFLECT_PER_COOKIE: served.every(c => c.moduleConfig['reflect']?.keeper?.mode !== 'per-cookie'),
+  // The vendor opt-out marker checks, when no reflect cookie has one of those names.
+  REFLECT_MARKERS: reflectCookies.every(c => !OPT_OUT_MARKER_COOKIES.includes(c.name)),
   // The bot module's JA4 check, and its table, when no site turns ja4Mismatch on.
   BOT_JA4: served.every(c => c.moduleConfig['bot']?.ja4Mismatch !== true)
 };

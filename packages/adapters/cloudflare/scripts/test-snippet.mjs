@@ -63,7 +63,8 @@ const CONFIGS = {
       ...reflect([
         { name: 'uid1', maxAgeDays: 365, restore: true, prefer: 'backup', deleteOnOptOut: true },
         { name: '_ga', maxAgeDays: 400, restore: true, prefer: 'older' },
-        { name: 'fpid', maxAgeDays: 30, httpOnly: true }
+        { name: 'fpid', maxAgeDays: 30, httpOnly: true },
+        { name: 'id5id', maxAgeDays: 90, restore: true, prefer: 'backup' }
       ], { mode: 'per-cookie', suffix: '_bk', maxAgeDays: 200 }),
       clickid: { params: [{ name: 'gclid', enabled: false }, { name: 'li_fat_id' }], maxAgeDays: 30, httpOnly: true }
     }
@@ -115,6 +116,10 @@ const REQUESTS = [
   { path: '/_sid/v1', headers: { cookie: `_pubcid=${ID}; uid1=from-page; _ga=${ga(1700000000)}; fpid=f1` } },
   { path: '/_sid/v1', headers: { cookie: `_pubcid=${ID}; _pubcid_sv=${OTHER_ID}; _sid_keep=${keeper}` } },
   { path: '/_sid/v1', headers: { cookie: `_pubcid=${ID}; uid1=new; uid1_bk=old; _ga=${ga(1700000000)}; _ga_bk=${ga(1600000000)}; uid1=dup` } },
+  // A vendor opt-out marker (reflect's id5id), with an ID saved for it, and an ID next to one; then an ID.
+  { path: '/_sid/v1', headers: { cookie: `_pubcid=${ID}; id5id=0; id5id_bk=ID5-old; _sid_keep=${keeper}` } },
+  { path: '/_sid/sync', headers: { cookie: `_pubcid=${ID}; id5id=ID5-old; id5id=%7B%22universal_uid%22%3A%220%22%7D` } },
+  { path: '/_sid/v1', headers: { cookie: `_pubcid=${ID}; id5id=ID5-new` } },
   { path: '/_sid/v1', headers: { cookie: `_pubcid=${ID}; uid1=a; uid1=a; staff=1`, 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' } },
   { path: '/_sid/v1', headers: { 'user-agent': 'Googlebot/2.1 (+http://www.google.com/bot.html)', 'cf-ipcountry': 'DE', 'cf-ipcity': 'Berlin', 'cf-timezone': 'Europe/Berlin' } },
   { path: '/_sid/v1', headers: { 'sec-gpc': '1', cookie: `_pubcid=${ID}; _sid_keep=${keeper}; uid1_bk=old; uid1=x` } },
