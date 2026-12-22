@@ -402,12 +402,28 @@ function parseReplyText(text: string): Id5Reply | undefined {
   }
 }
 
+/** The cache cookie's deletion. */
+function cacheDeletion(config: Readonly<Record<string, unknown>>): ModuleCookie[] {
+  return [cacheCookie(id5ModuleConfig(config), '', 0)];
+}
+
 const eidsOf = (cache: Id5Cache | undefined): ModuleResult | undefined => (cache?.e === undefined ? undefined : { eids: cache.e });
 
 async function run(context: ModuleContext): Promise<ModuleResult | undefined> {
   const settings = id5ModuleConfig(context.config);
+  const raw = context.cookies.get(settings.cookieName);
+  // After a withdrawal (the revocation marker), the cache is from before it: never used, and deleted ahead of a fresh
+  // answer (on every domain it could be on, with "domain": "auto").
+  if (context.storage.allowed && context.storage.revoked === true && raw !== undefined) {
+    const result = await answer(context, settings, undefined);
+    return { ...result, cookies: [cacheCookie(settings, '', 0), ...result?.cookies ?? []] };
+  }
+  return answer(context, settings, raw);
+}
+
+/** The module's result with `raw`, the cache cookie's value, if any. */
+async function answer(context: ModuleContext, settings: Id5Settings, raw: string | undefined): Promise<ModuleResult | undefined> {
   const { cookies, consent } = context;
-  const raw = cookies.get(settings.cookieName);
   const remove: ModuleResult | undefined = raw === undefined ? undefined : { cookies: [cacheCookie(settings, '', 0)] };
   // Opt-out, GPC, COPPA, denied consent, a US opt-out: no request to ID5, no ID, and the cache is deleted.
   if (id5Denial(context) !== undefined) return remove;
@@ -481,6 +497,8 @@ export const id5Module: EdgeModule = defineModule({
   routes: ['v1', 'sync'],
   fetching: { hosts: ID5_HOSTS },
   run,
-  // An opt-out at /optout deletes the cache straight away; so does core when consent skips the module.
-  optOutCookies: config => [cacheCookie(id5ModuleConfig(config), '', 0)]
+  // An opt-out at /optout deletes the cache straight away; so does core when consent skips the module, and, with the
+  // revocation marker, on a request it doesn't run on or fails.
+  optOutCookies: cacheDeletion,
+  revokedCookies: cacheDeletion
 });

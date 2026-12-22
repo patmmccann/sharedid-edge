@@ -325,12 +325,28 @@ function iiquidOf(cache: IntentiqCache | undefined): string | undefined {
   return cache?.e?.find(eid => eid.source === IIQ_EID_SOURCE)?.uids[0]?.id;
 }
 
+/** The cache cookie's deletion. */
+function cacheDeletion(config: Readonly<Record<string, unknown>>): ModuleCookie[] {
+  return [cacheCookie(intentiqModuleConfig(config), '', 0)];
+}
+
 const withCookie = (result: ModuleResult, cookie: ModuleCookie | undefined): ModuleResult => (cookie === undefined ? result : { ...result, cookies: [cookie] });
 
 async function run(context: ModuleContext): Promise<ModuleResult | undefined> {
   const settings = intentiqModuleConfig(context.config);
-  const { cookies, consent } = context;
-  const raw = cookies.get(IIQ_COOKIE);
+  const raw = context.cookies.get(IIQ_COOKIE);
+  // After a withdrawal (the revocation marker), the cache is from before it: never used, not even for iiquid, and
+  // deleted ahead of a fresh answer (on every domain it could be on, with "domain": "auto").
+  if (context.storage.allowed && context.storage.revoked === true && raw !== undefined) {
+    const result = await answer(context, settings, undefined);
+    return { ...result, cookies: [cacheCookie(settings, '', 0), ...result?.cookies ?? []] };
+  }
+  return answer(context, settings, raw);
+}
+
+/** The module's result with `raw`, the cache cookie's value, if any. */
+async function answer(context: ModuleContext, settings: IntentiqSettings, raw: string | undefined): Promise<ModuleResult | undefined> {
+  const { consent } = context;
   // Opt-out, GPC, COPPA, denied consent, a US opt-out, GDPR without a TC string: no request, no ID, and the cache is
   // deleted, before anything else can fail (a missing partner token, say), so a denial always deletes it.
   if (intentiqDenial(context) !== undefined) return raw === undefined ? undefined : { cookies: [cacheCookie(settings, '', 0)] };
@@ -388,6 +404,8 @@ export const intentiqModule: EdgeModule = defineModule({
   routes: ['v1', 'sync'],
   fetching: { hosts: IIQ_HOSTS },
   run,
-  // An opt-out at /optout deletes the cache straight away; so does core when consent skips the module.
-  optOutCookies: config => [cacheCookie(intentiqModuleConfig(config), '', 0)]
+  // An opt-out at /optout deletes the cache straight away; so does core when consent skips the module, and, with the
+  // revocation marker, on a request it doesn't run on or fails.
+  optOutCookies: cacheDeletion,
+  revokedCookies: cacheDeletion
 });
