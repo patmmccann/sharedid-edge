@@ -69,6 +69,14 @@ describe('the storage decision', () => {
     expect(await status(h, '/_sid/sync?gcm_ad_storage=denied', { Cookie: '_pubcid_optout=1' })).toBe('denied: opt-out');
   });
 
+  it('keeps a us_privacy opt-out of sale as the reason first, and still restricts the other modules', async () => {
+    expect(await status(handler(), '/_sid/sync?us_privacy=1YYY&gcm_ad_storage=denied')).toBe('denied: us-privacy');
+    const probe = defineModule({ name: 'probe', run: ({ consent }) => ({ ortb2: { restricted: consent.restricted ?? null } }) });
+    const response = await handler([probe], 'gcm,probe')(get('/_sid/v1?us_privacy=1YYY&gcm_ad_storage=denied&gcm_ad_user_data=denied'));
+    expect(response.headers.get('X-SharedID-Status')).toBe('denied: us-privacy');
+    expect(((await response.json()) as PayloadV1).ortb2?.['restricted']).toMatchObject({ userData: 'gcm: ad_user_data denied' });
+  });
+
   it('can\'t be lifted by another consent provider\'s grant, before or after it in SID_MODULES', async () => {
     const granting = defineModule({ name: 'yes', consent: () => ({ consent: 'granted' }), run: () => undefined });
     for (const names of ['yes,gcm', 'gcm,yes']) {

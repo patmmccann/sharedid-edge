@@ -155,8 +155,11 @@ export function clickIdDenial(storage: StorageDecision, consent: ConsentContext,
   if (!storage.allowed) return storage.reason;
   const usPrivacy = consent.usPrivacy ?? cookies.get(US_PRIVACY_COOKIE);
   if (usPrivacy?.charAt(2).toUpperCase() === 'Y') return 'us-privacy';
-  const restricted = CLICKID_PURPOSES.map(p => consent.restricted?.purposes?.[p]).find(reason => reason !== undefined);
-  if (restricted !== undefined) return restricted;
+  // In an if, so builds without a restrict hook (NO_CONSENT_RESTRICTIONS in core) leave the check out.
+  if ((globalThis as { __SID_NO_CONSENT_RESTRICTIONS__?: boolean }).__SID_NO_CONSENT_RESTRICTIONS__ !== true) {
+    const restricted = CLICKID_PURPOSES.map(p => consent.restricted?.purposes?.[p]).find(reason => reason !== undefined);
+    if (restricted !== undefined) return restricted;
+  }
   if (consent.tcString !== undefined || consent.gdprApplies === true) {
     const publisher = consent.tcf?.publisherPurposeConsents;
     if (publisher === undefined || CLICKID_PURPOSES.some(p => !publisher.has(p))) return 'tcf';

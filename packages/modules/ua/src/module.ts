@@ -93,7 +93,8 @@ export function highEntropyDenial(consent: ConsentContext): HighEntropyDenial | 
   if (consent.gpc) return 'gpc';
   if (consent.coppa) return 'coppa';
   if (consent.usPrivacy?.charAt(2).toUpperCase() === 'Y') return 'us-privacy';
-  if (consent.restricted?.userData !== undefined) return consent.restricted.userData as RestrictionReason;
+  // Builds without a restrict hook (NO_CONSENT_RESTRICTIONS in core) leave the check out.
+  if ((globalThis as { __SID_NO_CONSENT_RESTRICTIONS__?: boolean }).__SID_NO_CONSENT_RESTRICTIONS__ !== true && consent.restricted?.userData !== undefined) return consent.restricted.userData as RestrictionReason;
   if (consent.tcString !== undefined) return consent.tcf === undefined ? 'tcf: invalid TC string' : undefined;
   if (consent.gdprApplies === true) return 'tcf: no TC string';
   return undefined;
