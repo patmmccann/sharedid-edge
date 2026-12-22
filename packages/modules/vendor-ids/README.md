@@ -1,13 +1,16 @@
 # @sharedid-edge/module-vendor-ids
 
-The `vendor-ids` module for [SharedID Edge](../../../README.md): IDs that ad tech vendors **already keep in first-party cookies** on your site, returned by `/_sid/v1` as OpenRTB EIDs next to the SharedID. It's for callers that don't run Prebid.js's User ID modules, such as [server-side Google Tag Manager](../../../docs/sgtm.md) or a Prebid Server request your own server builds: they get the same EIDs a page running those modules would send.
+The `vendor-ids` module for [SharedID Edge](../../../README.md): it reads the IDs ad tech vendors **already keep in first-party cookies** on your site from the request's `Cookie` header, and returns them from `/_sid/v1` as OpenRTB EIDs next to the SharedID.
 
-It reads the request's cookies and nothing else. It makes **no network calls**, sets and deletes no cookies, and creates no ID: when a vendor's cookie isn't there, or holds the vendor's opt-out, that vendor is left out. Each ID is returned only when that vendor's consent allows it ([Consent rules](#consent-rules)).
+It only reads. It makes **no network calls**, sets and deletes no cookies, and creates no ID: when a vendor's cookie isn't there, or holds the vendor's opt-out, that vendor is left out. Each ID is returned only when that vendor's consent allows it ([Consent rules](#consent-rules)).
 
 **It's opt-in at build time.** Unlike the built-in modules, it isn't in the default builds: you add it to yours (below), then list it in `SID_MODULES` with the vendors you want.
 
 ## Contents
 
+- [What it's for](#what-its-for)
+- [Limits](#limits)
+- [Keeping the cookies in Safari: add `reflect`](#keeping-the-cookies-in-safari-add-reflect)
 - [Vendors](#vendors)
 - [Turning it on](#turning-it-on)
 - [Responses](#responses)
@@ -17,6 +20,45 @@ It reads the request's cookies and nothing else. It makes **no network calls**, 
 - [Size](#size)
 - [Using it in code](#using-it-in-code)
 - [Troubleshooting](#troubleshooting)
+
+## What it's for
+
+On a page running Prebid.js, the User ID modules read each vendor's ID from its first-party cookie and add it to the bid requests as an EID. A bid request built **somewhere else** has no such modules, so the IDs are missing, though the visitor's browser holds them and sends them to your domain:
+
+- **Server-side Google Tag Manager** builds requests on your tagging server ([Using SharedID Edge with server-side GTM](../../../docs/sgtm.md)).
+- **Your own server** builds a Prebid Server request, for a page rendered or an ad requested server-side.
+- **A page script without those User ID modules** builds a request, for example a lighter setup on some pages.
+
+Each of these already calls `/_sid/v1` for the SharedID; a browser call sends the visitor's cookies along, and a server call forwards the visitor's `Cookie` header. With this module, the same response also carries the vendor IDs those cookies hold, in the shape Prebid.js's User ID modules use. Pass `eids` on as `user.ext.eids`, and the request carries the same IDs a page running those modules would send.
+
+The cookies come from earlier page views: Prebid.js's User ID modules (with cookie storage) or the vendor's own SDK write them on pages of your site. This module carries those IDs over to the requests built elsewhere; it doesn't fetch or create them.
+
+## Limits
+
+- **No cookie, no ID.** It returns only what a cookie on your domain already holds. A visitor who has never loaded a page that runs the vendor's Prebid.js module or SDK has no ID here. A setup with no page-side ID modules at all gets nothing from it; for ID5, the [`id5` vendor module](../../vendor-modules/id5/README.md) fetches the ID server-to-server instead.
+- **Cookies only.** IDs Prebid.js keeps in `localStorage` (the default for several modules, including ID5 and UID2) are invisible to the worker. Set that module's `storage.type` to `cookie` or `cookie&html5`.
+- **It doesn't keep the cookies alive.** It sets no cookies, so it doesn't change their lifetime. Safari caps cookies written by script at 7 days: a visitor who comes back after more than a week usually has no vendor cookie left, and gets no vendor EID until a page writes one again. Add [`reflect`](#keeping-the-cookies-in-safari-add-reflect) for that.
+- **No refresh.** An ID is returned as the cookie holds it. An expired UID2 token is skipped, not refreshed; refreshing it is the UID2 SDK's job, or Prebid.js's on the next page view.
+- **Only the cookies the request carries.** The cookie must be on a domain the worker's host shares (your registrable domain, as Prebid.js writes them), and a cross-origin `fetch` from a page needs `credentials: 'include'`. A server call must forward the visitor's `Cookie` header.
+- **Four vendors.** Criteo, Unified ID, ID5 and UID2 ([Vendors](#vendors)). Yahoo ConnectID isn't read, because its opt-out lives in `localStorage`, where the worker can't see it.
+- **Stricter consent than Prebid.js.** Each vendor needs its own TCF vendor consent with any TC string, US opt-outs remove every vendor, and UID2 is never returned with a TC string ([Consent rules](#consent-rules)).
+- **Not with Prebid.js's User ID modules on the same request.** They already send these EIDs, so merging this module's output on such a page sends them twice ([With Prebid.js on the page](#with-prebidjs-on-the-page)).
+- **Not in the Cloudflare Snippet.** Use a Worker build, or another platform.
+
+## Keeping the cookies in Safari: add `reflect`
+
+The vendor cookies are written by script (`document.cookie`), so Safari deletes them after 7 days, and with them this module's EIDs. The [`reflect`](../reflect/README.md) module fixes that: on each `/_sid/sync` (which Prebid.js calls on page views) and `/_sid/v1`, it sets the cookies you list again in a `Set-Cookie` header, with the same value and a new expiry. They become server-set cookies, which Safari doesn't cap the same way. With `restore`, it also puts a cookie back after Safari has deleted it.
+
+The two modules divide the work: `vendor-ids` returns the IDs, `reflect` keeps the cookies that hold them. `vendor-ids` sets no cookies itself, so that one module owns the cookie rules: the cookie's domain, the vendors' opt-out markers (`reflect` never refreshes or restores an `id5id` or `__uid_2` holding an opt-out), and the worker's storage decision (`reflect` sets nothing when the worker may not store the SharedID). Turn both on and list the vendor's cookies in `reflect`. For Criteo, from `reflect`'s [Criteo walkthrough](../reflect/README.md#make-criteos-id-sticky):
+
+```jsonc
+"vars": {
+  "SID_MODULES": "vendor-ids,reflect",
+  "SID_MODULE_CONFIG": "{\"vendor-ids\":{\"criteo\":{}},\"reflect\":{\"cookies\":[{\"name\":\"cto_bidid\",\"maxAgeDays\":390,\"httpOnly\":false,\"restore\":true},{\"name\":\"cto_bundle\",\"maxAgeDays\":390,\"httpOnly\":false,\"restore\":true}]}}"
+}
+```
+
+`httpOnly` must be `false`: Prebid.js reads these cookies from script. Match each cookie's domain to where its writer puts it, or the browser keeps two copies; for Unified ID, which Prebid.js writes host-only, follow `reflect`'s [Unified ID walkthrough](../reflect/README.md#make-prebidjss-unified-id-sticky-and-server-set). `vendor-ids` reads the request's `Cookie` header, so a cookie `reflect` restores on one call is returned as an EID from the next.
 
 ## Vendors
 
