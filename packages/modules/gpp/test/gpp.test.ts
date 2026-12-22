@@ -173,11 +173,14 @@ describe('the gpp module through the handler', () => {
     expect(setCookie(response, '_pubcid')).toContain(MINTED);
   });
 
-  it('denies over a TC string that allows storage, and never weakens GPC, COPPA, opt-out or TCF', async () => {
+  it('denies over a TC string that allows storage, and never weakens GPC, COPPA, a US Privacy opt-out of sale, opt-out or TCF', async () => {
     expect((await handler(get(`/_sid/sync?gdpr=1&gdpr_consent=${TC_ALLOWS}&${optedOut}`))).headers.get('X-SharedID-Status')).toBe('denied: gpp: usnat: opted out of sale');
     const clean = query(gpp([[7, usnat1({ 6: 2, 7: 2, 8: 2 })]]), '7');
     expect((await handler(get(`/_sid/sync?${clean}`, '', { 'Sec-GPC': '1' }))).headers.get('X-SharedID-Status')).toBe('denied: gpc');
     expect((await handler(get(`/_sid/sync?coppa=1&${clean}`))).headers.get('X-SharedID-Status')).toBe('denied: coppa');
+    expect((await handler(get(`/_sid/sync?us_privacy=1YYY&${clean}`))).headers.get('X-SharedID-Status')).toBe('denied: us-privacy');
+    expect((await handler(get(`/_sid/sync?us_privacy=1YYY&${optedOut}`))).headers.get('X-SharedID-Status')).toBe('denied: us-privacy');
+    expect((await handler(get(`/_sid/sync?us_privacy=1YNY&${clean}`))).headers.get('X-SharedID-Status')).toBeNull();
     expect((await handler(get(`/_sid/sync?${clean}`, '_pubcid_optout=1'))).headers.get('X-SharedID-Status')).toBe('denied: opt-out');
     expect((await handler(get(`/_sid/sync?gdpr=1&${clean}`))).headers.get('X-SharedID-Status')).toBe('denied: tcf: GDPR applies and there is no TC string');
   });

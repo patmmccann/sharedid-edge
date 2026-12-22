@@ -108,7 +108,7 @@ Behaviour that must not regress, each covered by tests:
 
 - An existing valid ID is never replaced; the `HttpOnly` recovery copy restores a re-minted one.
 - The worker answers only its own routes and never forwards requests, except through an opt-in [forwarding module](packages/modules/AGENTS.md#forwarding-modules), on that module's own paths, to the hosts it declares; never to the origin.
-- Opt-out, Global Privacy Control, COPPA and denied consent delete existing ID cookies and set none.
+- Opt-out, Global Privacy Control, COPPA, a US Privacy opt-out of sale and denied consent delete existing ID cookies and set none.
 - The SharedID is random, and nothing about requests is logged. Core and the project's own modules derive no ID from the IP address or other request data. IP-derived IDs are for vendor modules, maintained by their vendors under [the vendor rules](packages/vendor-modules/AGENTS.md#ip-derived-ids): opt-in, declared (`ipDerived` in their `sharedidEdge` block) and disclosed. The `ec` module (`packages/vendor-modules/ec`) is one, maintained by the project: IAB Tech Lab's open-source Trusted Server Edge Cookies, ported here as specified, whose ID prefix is an HMAC of the client IP. Don't add IP-derived IDs to core or a project module, and never make one the default.
 - `Access-Control-Allow-Origin` is never `*`.
 

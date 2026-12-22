@@ -161,6 +161,21 @@ describe('sync (pixelUrl)', () => {
     expect(payload.sharedid).toBeUndefined();
   });
 
+  it('deletes the cookies and sets none with a us_privacy opt-out of sale, on both routes', async () => {
+    for (const path of [`/_sid/sync?id=pubcid:${UUID}&us_privacy=1YYY`, '/_sid/v1?us_privacy=1YYY', '/_sid/v1?us_privacy=1nyn']) {
+      const response = await handler()(get(path, { Cookie: `_pubcid=${UUID}; _pubcid_sv=${UUID}` }));
+      expect(response.headers.get('X-SharedID-Status')).toBe('denied: us-privacy');
+      expect(setCookies(response).map(c => [c.name, c.value, c.attributes.get('max-age')])).toEqual([['_pubcid', '', '0'], ['_pubcid_sv', '', '0']]);
+    }
+    const payload = await (await handler()(get('/_sid/v1?us_privacy=1YYY', { Cookie: `_pubcid=${UUID}` }))).json() as PayloadV1;
+    expect(payload.sharedid).toBeUndefined();
+    for (const usp of ['1YNY', '1---', '1NNN', '1Y']) {
+      const response = await handler()(get(`/_sid/sync?us_privacy=${usp}`, { Cookie: `_pubcid=${UUID}` }));
+      expect(response.headers.get('X-SharedID-Status')).toBeNull();
+      expect(cookieNamed(response, '_pubcid')?.value).toBe(UUID);
+    }
+  });
+
   it('deletes host-only copies too when a cookie domain is configured', async () => {
     const response = await handler({ SID_COOKIE_DOMAIN: '.example.com' })(get('/_sid/sync', { 'Sec-GPC': '1', Cookie: `_pubcid=${UUID}` }));
     expect(setCookies(response).map(c => [c.name, c.attributes.get('domain'), c.attributes.get('max-age')])).toEqual([
@@ -769,10 +784,13 @@ describe('consent providers (a module\'s consent hook)', () => {
     }
   });
 
-  it('never overrides GPC, COPPA, opt-out or a TC string with a grant', async () => {
+  it('never overrides GPC, COPPA, a US Privacy opt-out of sale, opt-out or a TC string with a grant', async () => {
     const cookie = { Cookie: 'choice=yes' };
     expect((await withProvider()(get('/_sid/sync?gdpr=1', { ...cookie, 'Sec-GPC': '1' }))).headers.get('X-SharedID-Status')).toBe('denied: gpc');
     expect((await withProvider()(get('/_sid/sync?gdpr=1&coppa=1', cookie))).headers.get('X-SharedID-Status')).toBe('denied: coppa');
+    const usp = await withProvider()(get('/_sid/v1?gdpr=1&us_privacy=1YYY', { Cookie: `choice=yes; _pubcid=${UUID}` }));
+    expect(usp.headers.get('X-SharedID-Status')).toBe('denied: us-privacy');
+    expect(cookieNamed(usp, '_pubcid')?.attributes.get('max-age')).toBe('0');
     expect((await withProvider()(get(`/_sid/sync?gdpr=1&gdpr_consent=${publisherTc([2])}`, cookie))).headers.get('X-SharedID-Status')).toBe('denied: tcf: no publisher consent for purpose 1');
     const seen: string[] = [];
     const optedOut = await withProvider({}, seen)(get('/_sid/sync?gdpr=1', { Cookie: 'choice=yes; _pubcid_optout=1' }));
