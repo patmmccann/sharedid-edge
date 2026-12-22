@@ -111,7 +111,7 @@ A forwarding module's path answers `X-SharedID-Forwarding: blocked: gcm: ad_user
 Measured with this repository's build:
 
 - **The module:** 0.8 KB minified, 0.5 KB gzipped.
-- **A Snippet** with `SID_MODULES: "gcm"`: 24.1 KB minified, 2.1 KB more than core alone, of the Snippet's 32 KB. That's the module, core's consent-provider code (which `cmp` and `gpp` need too) and core's code for consent restrictions, about 0.8 KB, which only Snippets with this module carry.
+- **A Snippet** with `SID_MODULES: "gcm"`: 24.0 KB minified, 2.0 KB more than core alone, of the Snippet's 32 KB. That's the module, core's consent-provider code (which `cmp` and `gpp` need too) and core's code for consent restrictions, about 0.8 KB, which only Snippets with this module carry.
 - **A Lambda bundle with it:** 2.9 KB more gzipped than the default bundle (the module, and core's code for consent modules and forwarding, which default builds leave out).
 
 The default builds, and Snippets without the module, don't change. Your build reports its own size: `npm run bundle` prints the gzipped size, and the Snippet build its size by part.
