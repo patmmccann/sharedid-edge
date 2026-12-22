@@ -50,34 +50,80 @@ Pick the Snippet when you're on a paid plan, your modules fit, and you don't nee
 
 ### What fits in a Snippet
 
-The size limit is checked on the minified file, before gzip (the bytes you deploy): Cloudflare doesn't say whether its 32 KB is measured compressed, so the build takes the safe reading. Sizes today, with `reflect` configured as in `snippet.config.example.json`:
+A Snippet's code can be at most **32 KB (32,768 bytes)**. The build checks the minified file, before gzip (the bytes you deploy): Cloudflare doesn't say whether its 32 KB is measured compressed, so the build takes the safe reading. A build over the limit writes nothing and fails.
 
-| `SID_MODULES` | Minified | Fits? |
+These sizes were measured on this version of the code by `npm run snippet:sizes -w @sharedid-edge/cloudflare`, which builds each combination through the real Snippet build, with and without the TCF decoder, and prints this table. `reflect` is configured as in `snippet.config.example.json`, `cmp` reads CookieYes, and `tag-gateway` serves one tag. Every build also prints its own size, so check yours rather than relying on the table: new features add to core, and the sizes move with them.
+
+| `SID_MODULES` | With the TCF decoder (the default), bytes | `--no-tcf`, bytes |
 | --- | --- | --- |
-| none (SharedID only) | about 19 KB | Yes |
-| `clickid` | about 21 KB | Yes |
-| [`cmp`](../../modules/cmp/README.md) (consent from a non-TCF CMP's cookie; opt-in elsewhere) | about 22 KB | Yes |
-| `ip,clickid` | about 23 KB | Yes |
-| `ip,geo,bot` | about 25 KB | Yes |
-| `reflect` | about 23 KB | Yes |
-| `ua` (the default parser: isbot, the bot flag only) | about 26 KB | Yes |
-| `ip,reflect` | about 24 KB | Yes |
-| `reflect,clickid` | about 25 KB |
-| `ip,geo,reflect,bot,clickid` | about 31 KB | Yes, with little room to spare | Yes |
-| `ua` with Bowser (`"parser": "bowser"`) | about 61 KB | No: Bowser alone is about 33 KB. Use the default parser, or the Worker |
-| `ip,geo,reflect,bot,ua,clickid` | about 39 KB | No: drop `ua`, or use the Worker |
-| [`tag-gateway`](../../modules/tag-gateway/README.md) (Google's tag gateway; a forwarding module) | about 28 KB | Yes |
-| `reflect,tag-gateway` | about 32 KB | Just: no room for another module. Use the Worker, or [Cloudflare's built-in integration](../../modules/tag-gateway/README.md#on-cloudflare-prefer-the-built-in-integration) for the tag gateway |
+| none (SharedID only) | 22,496 (22.0 KB): fits, 10,272 spare | 20,793 (20.3 KB): fits, 11,975 spare |
+| `clickid` | 24,879 (24.3 KB): fits, 7,889 spare | 23,176 (22.6 KB): fits, 9,592 spare |
+| [`cmp`](../../modules/cmp/README.md) | 26,281 (25.7 KB): fits, 6,487 spare | 24,577 (24.0 KB): fits, 8,191 spare |
+| [`gpp`](../../modules/gpp/README.md) | 25,507 (24.9 KB): fits, 7,261 spare | 23,800 (23.2 KB): fits, 8,968 spare |
+| `reflect` | 26,571 (25.9 KB): fits, 6,197 spare | 24,866 (24.3 KB): fits, 7,902 spare |
+| `ua` (the default parser: isbot, the bot flag only) | 31,321 (30.6 KB): fits, 1,447 spare | 29,615 (28.9 KB): fits, 3,153 spare |
+| [`tag-gateway`](../../modules/tag-gateway/README.md) | 30,785 (30.1 KB): fits, 1,983 spare | 29,057 (28.4 KB): fits, 3,711 spare |
+| `ip,clickid` | 26,745 (26.1 KB): fits, 6,023 spare | 25,019 (24.4 KB): fits, 7,749 spare |
+| `ip,reflect` | 28,438 (27.8 KB): fits, 4,330 spare | 26,710 (26.1 KB): fits, 6,058 spare |
+| `reflect,clickid` | 28,957 (28.3 KB): fits, 3,811 spare | 27,252 (26.6 KB): fits, 5,516 spare |
+| `ip,geo,bot` | 29,044 (28.4 KB): fits, 3,724 spare | 27,318 (26.7 KB): fits, 5,450 spare |
+| `cmp,reflect` | 30,363 (29.7 KB): fits, 2,405 spare | 28,656 (28.0 KB): fits, 4,112 spare |
+| `gpp,reflect` | 29,589 (28.9 KB): fits, 3,179 spare | 27,884 (27.2 KB): fits, 4,884 spare |
+| `cmp,gpp` | 28,699 (28.0 KB): fits, 4,069 spare | 26,993 (26.4 KB): fits, 5,775 spare |
+| `cmp,gpp,reflect` | 32,782 (32.0 KB): **over** by 14 | 31,077 (30.3 KB): fits, 1,691 spare |
+| `reflect,tag-gateway` | 34,868 (34.1 KB): **over** by 2,100 | 33,141 (32.4 KB): **over** by 373 |
+| `ip,geo,reflect,bot,clickid` | 35,514 (34.7 KB): **over** by 2,746 | 33,784 (33.0 KB): **over** by 1,016 |
+| `ip,geo,reflect,bot,ua,clickid` | 44,345 (43.3 KB): **over** by 11,577 | 42,620 (41.6 KB): **over** by 9,852 |
+| `ua` with Bowser | 67,327 (65.7 KB): **over** by 34,559 | 65,621 (64.1 KB): **over** by 32,853 |
 
-The Snippet ships its settings already validated. The build checks them as the Worker checks its variables (core's settings and each module's `SID_MODULE_CONFIG` entry, with the same error messages), and bundles the result rather than the code that checks it, so the Snippet doesn't carry the validators, their patterns or their error messages. It also leaves out code your settings can't reach: the per-site handling without `SID_HOSTS`, `reflect`'s per-cookie backups and `prefer` comparisons when no cookie uses them, and core's consent-provider code without a module that has one (`cmp`). So the sizes above depend a little on the settings, and the build prints yours. An invalid setting therefore fails the build, never a live request: the build is the only place a Snippet's settings are checked. `npm run test:snippet` (in CI) builds Snippets for the conformance cases' configurations and others, checks each answers exactly as the Worker with the same settings, and checks that invalid settings fail the build with the Worker's message.
+In short:
 
-The User-Agent parser is part of the size: the `ua` module bundles only `isbot` by default, and Bowser (the Worker's [Bowser build](#build)) only when `SID_MODULE_CONFIG` sets `{"ua":{"parser":"bowser"}}`. The build prints which one it bundled. You don't need to work this out: the build prints the size of each part, and when the result is over 32 KB it writes nothing, lists the modules by size, and names a set that fits.
+- **Fit with the TCF decoder:** every single module except `ua` with Bowser, every pair above except `reflect,tag-gateway`, and `cmp,gpp`. `ua` and `tag-gateway` leave little room for anything else.
+- **Fit only with `--no-tcf`:** `cmp,gpp,reflect`. It's right at the limit with the decoder: a few bytes of settings decide it (14 bytes over with the example's settings above; 7 bytes under with `SID_COOKIE_DOMAIN` `host-only` and no `domain` on the `reflect` cookie). Plan on `--no-tcf` or the Worker for it.
+- **Don't fit either way:** `reflect,tag-gateway`, `ip,geo,reflect,bot,clickid` and anything larger, and `ua` with Bowser (Bowser alone is about 33 KB). Use the Worker, or drop modules.
+
+The Snippet ships its settings already validated. The build checks them as the Worker checks its variables (core's settings and each module's `SID_MODULE_CONFIG` entry, with the same error messages), and bundles the result rather than the code that checks it, so the Snippet doesn't carry the validators, their patterns or their error messages. It also leaves out code your settings can't reach: the per-site handling without `SID_HOSTS`, `reflect`'s per-cookie backups and `prefer` comparisons when no cookie uses them, and core's consent-provider code without a module that has one (`cmp`, `gpp`). So the sizes above depend a little on the settings, and the build prints yours. An invalid setting therefore fails the build, never a live request: the build is the only place a Snippet's settings are checked. `npm run test:snippet` (in CI) builds Snippets for the conformance cases' configurations and others, checks each answers exactly as the Worker with the same settings, and checks that invalid settings fail the build with the Worker's message.
+
+The User-Agent parser is part of the size: the `ua` module bundles only `isbot` by default, and Bowser (the Worker's [Bowser build](#build)) only when `SID_MODULE_CONFIG` sets `{"ua":{"parser":"bowser"}}`. The build prints which one it bundled, the size of each part, and when the result is over 32 KB, lists the modules by size and names a set that fits.
+
+#### When your modules don't fit
+
+In the order to try them:
+
+1. **Leave the TCF decoder out** with `--no-tcf`, if the site never needs TCF. It saves about 1.7 KB, enough for a combination that's just over. What it gives up: a request carrying a TC string gets no SharedID ([Leaving TCF out](#leaving-tcf-out)).
+2. **Use US Privacy instead of the `gpp` module,** if the USP string covers what you need. Core already reads `us_privacy`, so it costs nothing; the `gpp` module adds about 3 KB. The two don't do the same thing: read [US Privacy (USP) or the `gpp` module](#us-privacy-usp-or-the-gpp-module) first.
+3. **Drop modules** from `SID_MODULES`. The over-limit build lists each module's size and a set that fits.
+4. **Use the Worker** (the rest of this page). It has no such limit and takes every module, secrets included; it's billed per request past the free tier.
 
 #### Leaving TCF out
 
-Core's TCF decoder, which reads TC strings, is in every build by default and takes about 1.6 KB of a Snippet (0.6 KB gzipped): 1,649 bytes minified with `snippet.config.example.json`. If the site never needs TCF (it serves no visitors where GDPR applies, or decides consent another way, such as the [`cmp`](../../modules/cmp/README.md) module), `npm run build:snippet -w @sharedid-edge/cloudflare -- --no-tcf` leaves it out. Every build prints the decoder's size, and what `--no-tcf` saves or would save; an over-the-limit build suggests it.
+Core's TCF decoder, which reads TC strings, is in every build by default and takes about 1.7 KB of a Snippet (0.6 KB gzipped): 1,705 bytes minified with `snippet.config.example.json`. If the site never needs TCF (it serves no visitors where GDPR applies, or decides consent another way, such as the [`cmp`](../../modules/cmp/README.md) module), `npm run build:snippet -w @sharedid-edge/cloudflare -- --no-tcf` leaves it out. Every build prints the decoder's size, and what `--no-tcf` saves or would save; an over-the-limit build suggests it.
 
-Without the decoder a TC string can't be read, so it's treated as an unreadable one: a request that carries one (from `gdpr_consent` or the `euconsent-v2` cookie) gets no SharedID and loses an existing one, whatever `gdpr` says, with `X-SharedID-Status: denied: tcf: TC string not decoded (build without TCF)`. It never allows more than the default build. If your CMP writes `euconsent-v2`, don't use `--no-tcf`. See [Consent](../../../docs/consent.md).
+Without the decoder a TC string can't be read, so it's treated as an unreadable one: a request that carries one (from `gdpr_consent` or the `euconsent-v2` cookie) gets no SharedID and loses an existing one, whatever `gdpr` says, with `X-SharedID-Status: denied: tcf: TC string not decoded (build without TCF)`. Precise location (`ip`, `geo`'s precise fields) is left out for it too. It never allows more than the default build. If your CMP writes `euconsent-v2`, don't use `--no-tcf`. See [Consent](../../../docs/consent.md).
+
+#### US Privacy (USP) or the `gpp` module
+
+Both carry US privacy choices, but they're read in different places and do different things.
+
+| | US Privacy (USP) | The [`gpp`](../../modules/gpp/README.md) module |
+| --- | --- | --- |
+| Size in a Snippet | Nothing extra: core reads it | About 3 KB (3,011 bytes on its own above) |
+| The signal | The IAB's four-character US Privacy string, from the `us_privacy` parameter (the `clickid` module also reads the `usprivacy` cookie). Only the third character counts: `Y` is an opt-out of sale | The GPP string's US sections that `gpp_sid` lists: US National and each state's section, with their opt-outs of sale, sharing and targeted advertising, and known-child flags |
+| What an opt-out does | Keeps the SharedID. Removes what locates or describes the visitor in detail, and click IDs (table below) | Removes the SharedID: no ID is set and existing ID cookies are deleted, as with Global Privacy Control. Doesn't change precise location, which follows USP, GPC, COPPA and TCF |
+| An unreadable string | Changes nothing (only a third character of `Y` counts) | Denies, the conservative reading |
+| Other frameworks | None | Only the US sections; non-US sections, and the US Privacy section inside GPP, are ignored |
+
+Both reach the worker only when the request carries them: Prebid.js's sync with `pixelConsent: true` adds `us_privacy` and `gpp`/`gpp_sid` when its consent management modules have them ([Configure Prebid.js](../../../docs/prebid.md)), or add them to your own `/_sid/v1` calls. Global Privacy Control, COPPA and the opt-out cookie remove the SharedID with either.
+
+**USP is enough** when your CMP still sends a US Privacy string and the outcome above is what you want: visitors who opt out of sale keep a first-party SharedID, without precise location, detailed device data or click IDs. **Use the `gpp` module** when an opt-out of sale, sharing or targeted advertising must remove the SharedID itself, when you need the state sections or US National, or when your CMP sends only GPP (the IAB has deprecated the US Privacy string in favour of GPP, so many CMPs now do). In a Snippet that doesn't fit with `gpp`, use `--no-tcf` or the Worker rather than give up a signal you need.
+
+The common US Privacy strings, and what each means here (from core's `consent.ts` and the modules' own rules):
+
+| `us_privacy` | Means | What SharedID Edge does |
+| --- | --- | --- |
+| `1---` | The US Privacy framework doesn't apply to this visitor | Nothing changes |
+| `1YNY` | Notice given, not opted out of sale, covered by the IAB's Limited Service Provider Agreement | Nothing changes |
+| `1YYY` | Notice given, opted out of sale, covered by the Limited Service Provider Agreement | The SharedID is still set and kept, and `reflect` still runs. `ip` returns no address, `geo` leaves out `city`, `zip`, `lat` and `lon`, `ua` sends only low-entropy fields, `clickid` stores no click ID and deletes those it finds, and `tag-gateway` forwards without the client IP or location headers. On the Worker, the `encrypted-ip` module and the `id5` and `intentiq` vendor modules send nothing, and `ec` returns no ID and deletes its cookie |
 
 ### The 5 ms CPU limit
 
