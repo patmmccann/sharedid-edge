@@ -303,9 +303,10 @@ export function cookieTimestamp(format: TimestampFormat, value: string, nowSecon
 
 /**
  * The value parsed as a JSON object, percent-decoded first when it starts with an encoded `{` (as `encodeURIComponent`
- * writes it); undefined for anything else, or a value over 4096 characters. Never throws.
+ * writes it); undefined for anything else, or a value over 4096 characters. Never throws. Also used by the `vendor-ids`
+ * module to read vendor cookies.
  */
-function jsonObject(value: string): Readonly<Record<string, unknown>> | undefined {
+export function cookieJsonObject(value: string): Readonly<Record<string, unknown>> | undefined {
   if (value.length > MAX_KEEPER_COOKIE_BYTES) return undefined;
   let text = value;
   if (/^%7b/i.test(text)) {
@@ -346,12 +347,12 @@ export function isOptOutMarker(name: string, value: string): boolean {
   switch (name) {
     case 'id5id': {
       if (value === '0') return true;
-      const answer = jsonObject(value);
+      const answer = cookieJsonObject(value);
       const pbjs = answer?.['pbjs'];
       return id5OptOut(answer) || (isRecord(pbjs) && Object.values(pbjs).some(id5OptOut));
     }
     case '__uid_2':
-      return jsonObject(value)?.['status'] === 'optout';
+      return cookieJsonObject(value)?.['status'] === 'optout';
     default:
       return false;
   }

@@ -8,5 +8,5 @@
     "lib": ["ES2023", "WebWorker"]
   },
   "include": ["src"],
-  "references": [{ "path": "../../core" }, { "path": "../gpp" }]
+  "references": [{ "path": "../../core" }, { "path": "../gpp" }, { "path": "../reflect" }]
 }

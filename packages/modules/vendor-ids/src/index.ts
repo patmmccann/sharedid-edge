@@ -1,5 +1,6 @@
 import { defineModule, type ConsentContext, type EdgeModule, type Eid, type ModuleContext, type ModuleResult, type StorageDecision } from '@sharedid-edge/core';
 import { gppSignal } from '@sharedid-edge/module-gpp';
+import { cookieJsonObject } from '@sharedid-edge/module-reflect';
 
 /**
  * The `vendor-ids` module returns IDs that ad tech vendors already keep in first-party cookies on the publisher's site
@@ -132,16 +133,6 @@ function decoded(raw: string): string | undefined {
   }
 }
 
-/** The JSON object in `text`, or undefined. */
-function jsonObject(text: string): Record<string, unknown> | undefined {
-  if (!text.startsWith('{')) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return isRecord(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** An ID: matches {@link ID_PATTERN} and isn't `0`. */
 function validId(value: unknown): string | undefined {
@@ -165,7 +156,7 @@ const uid = (id: string | undefined): Uid | undefined => (id === undefined ? und
 
 /** Criteo's ID: the cookie's value, or `criteoId` in a JSON object, as Prebid.js's `criteoIdSystem` reads it; `0` in either is an opt-out. */
 function criteoId(text: string): VendorCookie {
-  const object = jsonObject(text);
+  const object = cookieJsonObject(text);
   const value = object === undefined ? text : object['criteoId'];
   return value === '0' ? OPT_OUT : uid(validId(value));
 }
@@ -175,7 +166,7 @@ function criteoId(text: string): VendorCookie {
  * The Trade Desk's opt-out. Its EID has `ext.rtiPartner` `TDID`, as Prebid.js gives it.
  */
 function unifiedId(text: string): VendorCookie {
-  const object = jsonObject(text);
+  const object = cookieJsonObject(text);
   const tdid = object === undefined ? text : object['TDID'];
   if (tdid === TDID_OPT_OUT || tdid === '0') return OPT_OUT;
   if (typeof tdid !== 'string' || !UUID.test(tdid)) return undefined;
@@ -257,7 +248,7 @@ export function id5Eids(value: unknown): readonly Eid[] | typeof OPT_OUT | undef
  * and for a visitor in an A/B test's control group, to whom Prebid.js doesn't expose the ID either.
  */
 function id5Id(text: string): VendorCookie {
-  const object = jsonObject(text);
+  const object = cookieJsonObject(text);
   if (object === undefined) return undefined;
   const abTesting = object['ab_testing'];
   if (isRecord(abTesting) && abTesting['result'] === 'control') return OPT_OUT;
@@ -295,7 +286,7 @@ function uid2Identity(identity: unknown, now: number): VendorCookie {
  */
 function uid2Id(text: string, now: number): VendorCookie {
   if (text === OPT_OUT) return OPT_OUT;
-  const object = jsonObject(text);
+  const object = cookieJsonObject(text);
   if (object === undefined) return undefined;
   if (object['status'] === OPT_OUT || object['identity'] === OPT_OUT) return OPT_OUT;
   if ('latestToken' in object) return uid2Identity(object['latestToken'], now);
