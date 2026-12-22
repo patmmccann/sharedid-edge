@@ -4,6 +4,7 @@
 // deployment's environment variables; a value may be a JSON object or array (SID_MODULE_CONFIG, say), which becomes its
 // JSON text, and keys starting with `$` ("$comment") are skipped.
 import { existsSync, readFileSync } from 'node:fs';
+import { relative, sep } from 'node:path';
 
 /** A settings file that can't be used; its message says why, naming the file but never a value. */
 export class SettingsFileError extends Error {
@@ -38,4 +39,17 @@ export function readSettingsFile(file, { shown, missing, what, refuse = () => un
     env[key] = typeof value === 'string' ? value : JSON.stringify(value);
   }
   return env;
+}
+
+/** A path relative to the current directory, with forward slashes, for messages. */
+export function displayPath(path) {
+  return relative(process.cwd(), path).split(sep).join('/');
+}
+
+/** Ends a build script with `<what> build failed: <message>` on stderr and the given exit code. */
+export function buildFailer(what) {
+  return (message, code = 1) => {
+    console.error(`\n${what} build failed: ${message}`);
+    process.exit(code);
+  };
 }
