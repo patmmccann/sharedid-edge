@@ -1,5 +1,5 @@
 // Test site: serves a page that loads unmodified Prebid.js (a bundle of the npm package's chunks, bundle-prebid.ts), and answers
-// /_sid/* with SharedID Edge (the built core package and the reflect, clickid, gpp, id5, intentiq, ua and bot modules), on one origin, as a publisher's CDN would.
+// /_sid/* with SharedID Edge (the built core package and the reflect, clickid, gpp, gcm, id5, intentiq, ua and bot modules), on one origin, as a publisher's CDN would.
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
@@ -8,6 +8,7 @@ import { createHandler, resolveConfig, settingsFromEnv, trustedUpstreamFromEnv, 
 import { botModule } from '../packages/modules/bot/dist/index.js';
 import { clickIdModule } from '../packages/modules/clickid/dist/index.js';
 import { encryptedIpModule } from '../packages/modules/encrypted-ip/dist/index.js';
+import { gcmModule } from '../packages/modules/gcm/dist/index.js';
 import { gppModule } from '../packages/modules/gpp/dist/index.js';
 import { reflectModule } from '../packages/modules/reflect/dist/index.js';
 import { uaModule } from '../packages/modules/ua/dist/index.js';
@@ -23,7 +24,8 @@ const port = Number(process.env['PORT'] ?? 4310);
 // /sync, so Prebid.js's pixel call refreshes pbjs-unifiedid (Prebid.js's Unified ID) and keeps _ga; so does clickid, which keeps ad click IDs from the
 // landing page's URL (the pixel call's Referer). The opt-in gpp module reads the US opt-outs in the gpp and gpp_sid
 // parameters Prebid.js adds to the pixel call with pixelConsent: true. The live deployments don't build it, so the
-// tests that need it run locally only. ua and bot (with missingHeaders) answer /_sid/v1's device data and traffic
+// tests that need it run locally only. So does the opt-in gcm module, with the Google Consent Mode denials in the
+// gcm_* parameters Prebid.js adds with consentManagementGcm. ua and bot (with missingHeaders) answer /_sid/v1's device data and traffic
 // signal, as on the live platform-module deployments, with SID_SKIP_BOTS=declared: a client that names itself as a bot
 // gets no SharedID from /_sid/v1 (ua, which declares it, runs there only), and the tests check the browsers aren't taken
 // for one. The opt-in encrypted-ip module encrypts the client's address (PLATFORM's, below) to the live demo's test
@@ -65,7 +67,7 @@ const handler = createHandler({
     // writes _pubcid on sharedid.test, so the endpoint does too, as on the live site with sharedid.dev.
     SID_COOKIE_DOMAIN: 'sharedid.test',
     SID_SYNC_CACHE_SECONDS: '0',
-    SID_MODULES: 'reflect,clickid,gpp,id5,intentiq,ua,bot,encrypted-ip',
+    SID_MODULES: 'reflect,clickid,gpp,gcm,id5,intentiq,ua,bot,encrypted-ip',
     SID_SKIP_BOTS: 'declared',
     // id5 and intentiq wait up to 300 ms for their vendor (here, the stubs), so the module time limit is above it.
     SID_MODULE_TIMEOUT_MS: '1000',
@@ -88,7 +90,7 @@ const handler = createHandler({
     }),
     SID_MODULE_SECRETS: JSON.stringify({ intentiq: { partner: 'e2e-test-token' } })
   }),
-  modules: [reflectModule, clickIdModule, gppModule, id5Module, intentiqModule, uaModule, botModule, encryptedIpModule],
+  modules: [reflectModule, clickIdModule, gppModule, gcmModule, id5Module, intentiqModule, uaModule, botModule, encryptedIpModule],
   forwardFetch: vendorStubs
 });
 

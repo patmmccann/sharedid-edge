@@ -50,11 +50,12 @@ describe('URL', () => {
 
 describe('URLSearchParams', () => {
   it('decodes as Node.js does', () => {
-    for (const query of ['a=1&b=x+y&c=%E2%82%AC&d=100%&e&=f&a=2', '?gdpr_consent=CQ%2B%2F&gpp_sid=2%2C7', 'bad=%FF&lone=%E2%82', 'x=%zz&&y==1&sp%20ace=1']) {
+    for (const query of ['a=1&b=x+y&c=%E2%82%AC&d=100%&e&=f&a=2', '?gdpr_consent=CQ%2B%2F&gpp_sid=2%2C7', 'bad=%FF&lone=%E2%82', 'x=%zz&&y==1&sp%20ace=1', 'gcm_ad_storage=granted&gcm_ad_storage=denied&gcm_ad_user_data=%20denied']) {
       const ours = new ShimURLSearchParams(query);
       const theirs = new URLSearchParams(query);
-      for (const name of ['a', 'b', 'c', 'd', 'e', '', 'gdpr_consent', 'gpp_sid', 'bad', 'lone', 'x', 'y', 'sp ace', 'missing']) {
+      for (const name of ['a', 'b', 'c', 'd', 'e', '', 'gdpr_consent', 'gpp_sid', 'bad', 'lone', 'x', 'y', 'sp ace', 'gcm_ad_storage', 'gcm_ad_user_data', 'missing']) {
         expect(ours.get(name), `${query} ${name}`).toBe(theirs.get(name));
+        expect(ours.getAll(name), `${query} ${name}`).toEqual(theirs.getAll(name));
       }
     }
   });

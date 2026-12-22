@@ -58,9 +58,11 @@ export function randomSuffix(): string {
 /**
  * Whether the EC may be returned as an EID, once `ecDecision` allows it, following Trusted Server's
  * `gate_eids_by_consent`: with a TC string, only with consent for Purposes 1 and 4 (core segment); without one, only
- * when GDPR doesn't apply. The cookie itself needs Purpose 1 only.
+ * when GDPR doesn't apply. The cookie itself needs Purpose 1 only. Never when a consent module restricts `userData`
+ * or Purpose 4.
  */
 export function ecEidAllowed(consent: ConsentContext): boolean {
+  if (consent.restricted?.userData !== undefined || consent.restricted?.purposes?.[4] !== undefined) return false;
   if (consent.tcString !== undefined) return consent.tcf?.purposeConsents.has(1) === true && consent.tcf.purposeConsents.has(4);
   return consent.gdprApplies !== true;
 }
@@ -73,6 +75,7 @@ export type EcDecision =
  * Whether an EC may be created or used, following Trusted Server's rules on the signals this worker has:
  *
  * - opt-out, GPC, COPPA or a `us_privacy` opt-out of sale withdraws (deletes an existing EC);
+ * - a consent module's restriction on Purpose 1 withdraws, with its reason;
  * - a TC string without consent for Purpose 1 (core segment) withdraws; an undecodable one fails closed without deleting;
  * - GDPR without a TC string fails closed without deleting.
  *
@@ -83,6 +86,8 @@ export function ecDecision(consent: ConsentContext, optedOut: boolean): EcDecisi
   if (consent.gpc) return { allowed: false, reason: 'gpc', withdraw: true };
   if (consent.coppa) return { allowed: false, reason: 'coppa', withdraw: true };
   if (consent.usPrivacy?.charAt(2).toUpperCase() === 'Y') return { allowed: false, reason: 'us-privacy', withdraw: true };
+  const restricted = consent.restricted?.purposes?.[1];
+  if (restricted !== undefined) return { allowed: false, reason: restricted, withdraw: true };
   if (consent.tcString !== undefined) {
     if (consent.tcf === undefined) return { allowed: false, reason: 'tcf: invalid TC string', withdraw: false };
     if (!consent.tcf.purposeConsents.has(1)) return { allowed: false, reason: 'tcf: no consent for purpose 1', withdraw: true };

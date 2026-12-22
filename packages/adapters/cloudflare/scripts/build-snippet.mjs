@@ -39,6 +39,7 @@ const MODULES = {
   // Opt-in elsewhere, but a Snippet bundles only the modules SID_MODULES lists anyway.
   cmp: ['@sharedid-edge/module-cmp', 'cmpModule', 'cmpSettings'],
   gpp: ['@sharedid-edge/module-gpp', 'gppModule'],
+  gcm: ['@sharedid-edge/module-gcm', 'gcmModule'],
   // A forwarding module: Snippets can make subrequests, as Google's own Snippet for the tag gateway does.
   'tag-gateway': ['@sharedid-edge/module-tag-gateway', 'tagGatewayModule', 'tagGatewaySettings']
 };
@@ -125,12 +126,14 @@ const parserLine = !moduleNames.includes('ua') ? 'none (no ua module)'
 // parser would, so the opt-out leaves that module's cookies out in both.
 // Loading the modules here also checks their definitions (core's defineModule), which the Snippet then leaves out.
 let consentHooks = false;
+let restrictions = false;
 let forwarding = false;
 const loadedModules = [];
 const parsers = Object.fromEntries(await Promise.all(moduleNames.map(async name => {
   const loaded = await import(moduleSource(name)[0]);
   if (loaded[moduleSource(name)[1]] === undefined) fail(`${moduleSource(name)[0]} has no ${moduleSource(name)[1]}.`);
   if (loaded[moduleSource(name)[1]].consent !== undefined) consentHooks = true;
+  if (loaded[moduleSource(name)[1]].restrict !== undefined) restrictions = true;
   if (loaded[moduleSource(name)[1]].forwarding !== undefined) forwarding = true;
   loadedModules.push(loaded[moduleSource(name)[1]]);
   return [name, MODULES[name][2] === undefined ? undefined : loaded[MODULES[name][2]]];
@@ -170,11 +173,12 @@ const unused = {
   // The bot module's JA4 check, and its table, when no site turns ja4Mismatch on.
   BOT_JA4: served.every(c => c.moduleConfig['bot']?.ja4Mismatch !== true)
 };
-// Without a module that has a consent hook, core's code that runs them compiles away (NO_CONSENT_HOOKS in core's modules.ts).
+// Without a module that has a consent hook, core's code that runs them compiles away (NO_CONSENT_HOOKS in core's modules.ts),
+// and without one that has a restrict hook, core's code that collects and checks restrictions (NO_CONSENT_RESTRICTIONS in consent.ts).
 // A Snippet has no bindings, so no rate limiter: core's check for one compiles away too (NO_RATE_LIMIT in handler.ts).
 // With --no-tcf, core's TCF decoder compiles away (NO_TCF in consent.ts). Without a forwarding module (tag-gateway), core's
 // forwarding code compiles away (NO_FORWARDING in handler.ts).
-const define = { [PREVALIDATED]: 'true', 'globalThis.__SID_NO_CONSENT_HOOKS__': String(!consentHooks), 'globalThis.__SID_NO_FORWARDING__': String(!forwarding), 'globalThis.__SID_NO_RATE_LIMIT__': 'true', 'globalThis.__SID_NO_TCF__': String(noTcf), ...Object.fromEntries(Object.entries(unused).map(([name, value]) => [`globalThis.__SID_UNUSED_${name}__`, String(value)])) };
+const define = { [PREVALIDATED]: 'true', 'globalThis.__SID_NO_CONSENT_HOOKS__': String(!consentHooks), 'globalThis.__SID_NO_CONSENT_RESTRICTIONS__': String(!restrictions), 'globalThis.__SID_NO_FORWARDING__': String(!forwarding), 'globalThis.__SID_NO_RATE_LIMIT__': 'true', 'globalThis.__SID_NO_TCF__': String(noTcf), ...Object.fromEntries(Object.entries(unused).map(([name, value]) => [`globalThis.__SID_UNUSED_${name}__`, String(value)])) };
 
 /** `value` as a JavaScript expression: JSON, with `undefined` and Maps, which the settings have. */
 function literal(value) {

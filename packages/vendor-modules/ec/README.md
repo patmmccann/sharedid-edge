@@ -167,6 +167,7 @@ Trusted Server's rules, applied to the signals SharedID Edge has.
 - Global Privacy Control (`Sec-GPC: 1`);
 - `coppa=1`;
 - a `us_privacy` string that opts out of sale (third character `Y`);
+- Google Consent Mode's `ad_storage` denied, with the opt-in [`gcm`](../../modules/gcm/README.md) module (`gcm_ad_storage=denied`; and `ad_user_data` or `ad_personalization` denied keep the EC but return no EID);
 - a TC string without consent for TCF **Purpose 1** in its core segment.
 
 **Fail closed:** nothing is set or returned, but an existing `ts-ec` is kept, when:

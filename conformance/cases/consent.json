@@ -149,6 +149,11 @@
       "name": "sets the cookie when GDPR doesn't apply and there is no TC string",
       "request": { "path": "/_sid/sync?id=pubcid%253Ac29cb2ae-769d-42f6-891a-f53cadee823d&gdpr=0" },
       "expect": { "status": 200, "cookies": [{ "name": "_pubcid", "value": "c29cb2ae-769d-42f6-891a-f53cadee823d" }] }
+    },
+    {
+      "name": "ignores Google Consent Mode's gcm_* parameters without the opt-in gcm module",
+      "request": {"path": "/_sid/sync?id=pubcid%253Ac29cb2ae-769d-42f6-891a-f53cadee823d&gcm_ad_storage=denied&gcm_ad_user_data=denied&gcm_ad_personalization=denied"},
+      "expect": {"status":200,"cookies":[{"name":"_pubcid","value":"c29cb2ae-769d-42f6-891a-f53cadee823d"}],"absentHeaders":["x-sharedid-status"]}
     }
   ]
 }

@@ -33,8 +33,10 @@ export {
   storageDecisionWith,
   TCF_COOKIE,
   type ConsentContext,
+  type ConsentRestrictions,
   type ConsentSignal,
   type PreciseLocationDenial,
+  type RestrictionReason,
   type StorageDecision
 } from './consent.js';
 export { EU_COUNTRY_CODES, GDPR_COUNTRY_CODES, gdprFromLocation, LOCATION_FIELDS, locationInfo, locationWithEU, type LocationField, type LocationHeaders, type LocationSource, type PlatformLocation } from './location.js';
@@ -44,6 +46,7 @@ export { decodeTcf, type TcfConsents } from './tcf.js';
 export { cookieValues, parseCookies, serializeCookie, type CookieOptions } from './cookies.js';
 export { idFromSyncParam, isValidId, mintId } from './id.js';
 export {
+  consentRestrictions,
   consentSignal,
   deepMerge,
   defineModule,
