@@ -1,4 +1,4 @@
-import { createHandler, resolveConfig, type PayloadV1 } from '@sharedid-edge/core';
+import { createHandler, defineModule, resolveConfig, type ConsentRestrictions, type PayloadV1 } from '@sharedid-edge/core';
 import { describe, expect, it } from 'vitest';
 import { OPT_OUT, VENDOR_SPECS, vendorIdsModule, vendorIdsSettings, vendorUid } from '../src/index.js';
 
@@ -226,6 +226,22 @@ describe('consent', () => {
 
   it('returns IDs outside GDPR without a TC string', async () => {
     expect(vendorEids(await v1('/_sid/v1?gdpr=0', ALL))).toEqual([CRITEO_EID, UNIFIED_EID, ID5_EID, UID2_EID]);
+  });
+
+  it('returns nothing when a consent module restricts vendors or Purpose 1, but not for userData or other purposes', async () => {
+    const restricted = async (restrictions: ConsentRestrictions): Promise<PayloadV1['eids']> => {
+      const restrictor = defineModule({ name: 'restrictor', run: () => undefined, restrict: () => restrictions });
+      const response = await createHandler({
+        config: resolveConfig({ SID_MODULES: 'restrictor,vendor-ids', SID_MODULE_CONFIG: JSON.stringify({ 'vendor-ids': EVERY_VENDOR }) }),
+        modules: [restrictor, vendorIdsModule],
+        mintId: () => SHAREDID
+      })(new Request('https://www.example.com/_sid/v1', { headers: { cookie: ALL } }), {});
+      return vendorEids(await response.json() as PayloadV1);
+    };
+    expect(await restricted({ vendors: 'restrictor: vendors' })).toEqual([]);
+    expect(await restricted({ purposes: { 1: 'restrictor: purpose 1' } })).toEqual([]);
+    // userData alone, or purposes the vendors' IDs don't need, leave them.
+    expect(await restricted({ userData: 'restrictor: user data', purposes: { 3: 'restrictor: purpose 3' } })).toHaveLength(4);
   });
 });
 

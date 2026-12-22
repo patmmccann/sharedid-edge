@@ -145,6 +145,7 @@ No vendor ID is returned:
 - on opt-out (`_pubcid_optout`), with Global Privacy Control (`Sec-GPC: 1`), for `coppa=1`, or when a consent provider (`cmp`, `gpp`) denies: whenever the worker wouldn't store the SharedID;
 - with a US Privacy opt-out of sale (`us_privacy` with `Y` third, or the same in the `usprivacy` cookie);
 - with a US opt-out in the GPP string (`gpp`, `gpp_sid`), read with the [`gpp` module's](../gpp/README.md) rules whether or not that module is in `SID_MODULES`, and a US section `gpp_sid` names that can't be read;
+- when Google Consent Mode denies `ad_user_data` or `ad_personalization`, with the [`gcm` module](../gcm/README.md) in `SID_MODULES` (or another consent module restricts vendors or TCF Purpose 1);
 - where GDPR applies and there's no TC string.
 
 With a TC string, wherever the visitor is, each vendor is checked on its own: its ID is returned only when the TC string gives **that vendor** consent, with consent for Purpose 1 (store and access information on a device) and consent or legitimate interest for at least one of Purposes 2 to 10, in the core segment. One vendor's consent never lets another's ID through. UID2 isn't a TCF vendor, so it's never returned with a TC string.

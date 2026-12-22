@@ -35,6 +35,7 @@ No vendor ID is returned when any of these holds:
 - `storage.allowed` is false (opt-out, `Sec-GPC: 1`, `coppa=1`, a consent provider's denial, or a TC string that doesn't allow the SharedID);
 - the US Privacy string, from the `us_privacy` parameter, else the `usprivacy` cookie, has `Y` (in either case) as its third character;
 - the `gpp` module's signal for the request's `gpp` and `gpp_sid` denies (see [the `gpp` module](gpp.md)), whether or not `gpp` is in `SID_MODULES`;
+- a [consent restriction](../SPEC.md#consent-restrictions) restricts `vendors` or Purpose 1 (every ID it returns is a vendor's, and each needs Purpose 1), with the [`gcm`](gcm.md) module when `ad_user_data` or `ad_personalization` is denied; a `userData` restriction alone, or one of other purposes, leaves them;
 - GDPR applies and there is no TC string.
 
 With a TC string, wherever the visitor is, a vendor's ID is returned only when the TC string can be read and its core segment gives that vendor consent, consent for Purpose 1, and consent or legitimate interest for at least one of Purposes 2 to 10. A vendor without a TCF vendor ID (`uid2`) is never returned with a TC string.

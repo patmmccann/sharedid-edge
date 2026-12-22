@@ -28,8 +28,8 @@ The TC string comes from a `gdpr_consent` parameter, or else the CMP's `euconsen
 | Denied | What the worker does | Reason |
 | --- | --- | --- |
 | `ad_storage` | No SharedID, and existing ID cookies are deleted, exactly as with GPC; modules that follow the storage decision store nothing, and modules declaring TCF Purpose 1 (`tag-gateway`, `id5`, `intentiq`) don't run | `X-SharedID-Status: denied: gcm: ad_storage denied` |
-| `ad_user_data` | No precise location (`ip`, `geo`, `encrypted-ip`, `tag-gateway`), no high-entropy device data from `ua`, nothing forwarded, and no vendor modules (`id5`, `intentiq`, their caches deleted); `clickid` stores nothing and `ec` returns no EID | `gcm: ad_user_data denied` |
-| `ad_personalization` | No vendor modules, their caches deleted; `ec` returns no EID | `gcm: ad_personalization denied` |
+| `ad_user_data` | No precise location (`ip`, `geo`, `encrypted-ip`, `tag-gateway`), no high-entropy device data from `ua`, nothing forwarded, and no vendor modules (`id5`, `intentiq`, their caches deleted) or `vendor-ids` EIDs; `clickid` stores nothing and `ec` returns no EID | `gcm: ad_user_data denied` |
+| `ad_personalization` | No vendor modules, their caches deleted, and no `vendor-ids` EIDs; `ec` returns no EID | `gcm: ad_personalization denied` |
 | `analytics_storage` | Nothing | |
 
 The SharedID follows `ad_storage` alone. **`granted` never allows anything**: where GDPR applies and there's no TC string, a visitor with every signal granted still gets no SharedID, and a TC string, GPC, COPPA, a US Privacy opt-out of sale or the opt-out cookie that denies still denies. The [module's README](../packages/modules/gcm/README.md#consent-rules) has the details.
