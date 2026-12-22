@@ -182,21 +182,99 @@ function unifiedId(text: string): VendorCookie {
   return { id: tdid, ext: { rtiPartner: 'TDID' } };
 }
 
+/** The EID source of ID5's ID, as Prebid.js's ID5 module gives it. */
+export const ID5_EID_SOURCE = 'id5-sync.com';
+/** The most EIDs taken from an ID5 answer's `ids`. */
+export const ID5_MAX_EIDS = 4;
+const ID5_MAX_UIDS = 2;
+const ID5_EID_SOURCE_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,98}[A-Za-z0-9])?$/;
+const ID5_UID_PATTERN = /^[\x21-\x7E]{1,512}$/;
+
+/** A copy of a plain JSON object of at most 512 characters, or undefined. */
+function smallObject(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  if (!isRecord(value)) return undefined;
+  const text = JSON.stringify(value);
+  if (text.length > 512) return undefined;
+  const copy: unknown = JSON.parse(text);
+  return isRecord(copy) ? copy : undefined;
+}
+
+/** One EID from ID5's `ids`, checked and copied (at most two UIDs); undefined when it isn't usable. */
+export function id5Eid(value: unknown): Eid | undefined {
+  if (!isRecord(value) || typeof value['source'] !== 'string' || !ID5_EID_SOURCE_PATTERN.test(value['source']) || !Array.isArray(value['uids'])) return undefined;
+  const uids: Eid['uids'][number][] = [];
+  for (const uid of value['uids'] as readonly unknown[]) {
+    if (uids.length === ID5_MAX_UIDS) break;
+    if (!isRecord(uid)) continue;
+    const { id, atype, ext } = uid;
+    if (typeof id !== 'string' || !ID5_UID_PATTERN.test(id) || id === '0') continue;
+    if (atype !== undefined && (typeof atype !== 'number' || !Number.isInteger(atype) || atype < 1 || atype > 3)) continue;
+    const extCopy = ext === undefined ? undefined : smallObject(ext);
+    if (ext !== undefined && extCopy === undefined) continue;
+    uids.push({ id, atype: atype ?? 1, ...(extCopy === undefined ? {} : { ext: extCopy }) });
+  }
+  return uids.length === 0 ? undefined : { source: value['source'].toLowerCase(), uids };
+}
+
+/** `linkType` from an ID5 `ext`, when it is a whole number from 0 to 99. */
+function id5LinkType(ext: unknown): number | undefined {
+  const linkType = isRecord(ext) ? ext['linkType'] : undefined;
+  return typeof linkType === 'number' && Number.isInteger(linkType) && linkType >= 0 && linkType < 100 ? linkType : undefined;
+}
+
 /**
- * The ID5 ID: `universal_uid` in the JSON object Prebid.js's `id5IdSystem` stores. An opt-out for ID5's opt-out
- * (`universal_uid` `"0"`, or `privacy.id5_consent` `false`), and for a visitor in an A/B test's control group, to whom
- * Prebid.js doesn't expose the ID either. `ext.linkType` is kept when ID5 sent one.
+ * The EIDs in an answer from ID5 (the parsed JSON of a fetch reply, or of the cookie Prebid.js's `id5IdSystem` stores
+ * it in); `OPT_OUT` for ID5's opt-out (`universal_uid` `"0"` or `privacy.id5_consent: false`); undefined when it has
+ * none. Complete EIDs come from `ids` (ID5's current format: at most four, two UIDs each); without them, the legacy
+ * `universal_uid` becomes an `id5-sync.com` EID with `atype` 1 and `ext.linkType` when ID5 sends one, as Prebid.js's
+ * ID5 module does. Shared with the `id5` vendor module.
+ */
+export function id5Eids(value: unknown): readonly Eid[] | typeof OPT_OUT | undefined {
+  if (!isRecord(value)) return undefined;
+  const universal = value['universal_uid'];
+  const privacy = value['privacy'];
+  if (universal === '0' || (isRecord(privacy) && privacy['id5_consent'] === false)) return OPT_OUT;
+  const eids: Eid[] = [];
+  const ids = value['ids'];
+  if (isRecord(ids)) {
+    for (const entry of Object.values(ids)) {
+      if (eids.length === ID5_MAX_EIDS) break;
+      const eid = isRecord(entry) ? id5Eid(entry['eid']) : undefined;
+      if (eid !== undefined) eids.push(eid);
+    }
+  }
+  if (eids.length === 0 && typeof universal === 'string' && ID5_UID_PATTERN.test(universal)) {
+    const linkType = id5LinkType(value['ext']);
+    eids.push({ source: ID5_EID_SOURCE, uids: [{ id: universal, atype: 1, ...(linkType === undefined ? {} : { ext: { linkType } }) }] });
+  }
+  return eids.length === 0 ? undefined : eids;
+}
+
+/**
+ * The ID5 ID in the JSON object Prebid.js's `id5IdSystem` stores, read with `id5Eids`: the first UID of
+ * `ids.id5id.eid` (ID5's current format), else the legacy `universal_uid`, with `ext.linkType` when ID5 sent one. An
+ * opt-out for ID5's opt-out (`universal_uid` `"0"`, `privacy.id5_consent` `false`, or an `ids.id5id` UID of `"0"`),
+ * and for a visitor in an A/B test's control group, to whom Prebid.js doesn't expose the ID either.
  */
 function id5Id(text: string): VendorCookie {
   const object = jsonObject(text);
   if (object === undefined) return undefined;
-  const { universal_uid: universal, privacy, ext, ab_testing: abTesting } = object;
-  if (universal === '0' || (isRecord(privacy) && privacy['id5_consent'] === false)) return OPT_OUT;
+  const abTesting = object['ab_testing'];
   if (isRecord(abTesting) && abTesting['result'] === 'control') return OPT_OUT;
-  const id = validId(universal);
-  if (id === undefined) return undefined;
-  const linkType = isRecord(ext) ? ext['linkType'] : undefined;
-  return typeof linkType === 'number' && Number.isInteger(linkType) && linkType >= 0 && linkType < 100 ? { id, ext: { linkType } } : { id };
+  const ids = object['ids'];
+  const id5Entry = isRecord(ids) ? ids['id5id'] : undefined;
+  const eid = isRecord(id5Entry) ? id5Entry['eid'] : undefined;
+  const uids = isRecord(eid) ? eid['uids'] : undefined;
+  const first: unknown = Array.isArray(uids) ? uids[0] : undefined;
+  if (isRecord(first) && first['id'] === '0') return OPT_OUT;
+  // Only ids.id5id is the ID5 ID, as Prebid.js reads it; without a usable one, id5Eids falls back to universal_uid.
+  const eids = id5Eids({ ...object, ids: isRecord(id5Entry) ? { id5id: id5Entry } : undefined });
+  if (eids === OPT_OUT) return OPT_OUT;
+  const found = eids?.[0]?.uids[0];
+  const id = validId(found?.id);
+  if (found === undefined || id === undefined) return undefined;
+  const linkType = id5LinkType(found.ext);
+  return linkType === undefined ? { id } : { id, ext: { linkType } };
 }
 
 /** A UID2 identity's advertising token, while `identity_expires` (milliseconds) is in the future; `OPT_OUT` for an opt-out. */

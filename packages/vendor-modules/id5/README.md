@@ -255,7 +255,7 @@ const handler = createHandler({
 });
 ```
 
-Other exports: `id5ModuleConfig()` (the settings parser), `parseId5Reply()`, `existingId5Reply()`, `id5RequestBody()`, `id5Denial()`, `clientAddress()`, `isRoutableIp()`, `isWebKit27()`, `readCache()`, `cacheCookieValue()`, and the constants `ID5_GVLID`, `ID5_HOSTS`, `ID5_DEFAULT_ENDPOINT`, `ID5_EID_SOURCE`, `ID5_REFRESH_SECONDS`, `ID5_MAX_AGE_SECONDS`.
+Other exports: `id5ModuleConfig()` (the settings parser), `parseId5Reply()`, `existingId5Reply()`, `id5RequestBody()`, `id5Denial()`, `clientAddress()`, `isRoutableIp()`, `isWebKit27()`, `readCache()`, `cacheCookieValue()`, and the constants `ID5_GVLID`, `ID5_HOSTS`, `ID5_DEFAULT_ENDPOINT`, `ID5_EID_SOURCE`, `ID5_REFRESH_SECONDS`, `ID5_MAX_AGE_SECONDS`. `parseId5Reply()` reads the EIDs and ID5's opt-out with `id5Eids()` from the [`vendor-ids` module](../../modules/vendor-ids/README.md), which reads ID5's cookie the same way.
 
 ## How it's tested
 

@@ -22,6 +22,11 @@ const ALL = `cto_bidid=${CRITEO}; pbjs-unifiedid=${unifiedCookie}; id5id=${id5Co
 const CRITEO_EID = { source: 'criteo.com', uids: [{ id: CRITEO, atype: 1 }] };
 const UNIFIED_EID = { source: 'adserver.org', uids: [{ id: TDID, atype: 1, ext: { rtiPartner: 'TDID' } }] };
 const ID5_EID = { source: 'id5-sync.com', uids: [{ id: ID5, atype: 1, ext: { linkType: 2 } }] };
+/** An `ids.id5id` entry in ID5's current format. */
+const id5Entry = (id: unknown, ext: unknown = { linkType: 2, pba: 'x' }): unknown => ({ eid: { source: 'id5-sync.com', uids: [{ id, atype: 1, ext }] } });
+/** An `id5id` cookie in ID5's current format, with `fields` added. */
+const id5Ids = (fields: Record<string, unknown>, id: unknown = ID5): string => encodeURIComponent(JSON.stringify({ ...fields, ids: { id5id: id5Entry(id, id === ID5 ? undefined : {}) }, signature: 'sig' }));
+const id5IdsCookie = id5Ids({ universal_uid: 'ID5*legacy-universal-id' });
 const UID2_EID = { source: 'uidapi.com', uids: [{ id: UID2, atype: 3 }] };
 const SHAREDID_EID = { source: 'pubcid.org', uids: [{ id: SHAREDID, atype: 1 }] };
 const EVERY_VENDOR = { criteo: {}, unifiedid: {}, id5: {}, uid2: {} };
@@ -87,6 +92,8 @@ describe('the EIDs', () => {
 
   it('returns only the vendors named in the settings', async () => {
     expect(vendorEids(await v1('/_sid/v1', ALL, {}, { id5: {} }))).toEqual([ID5_EID]);
+    expect(vendorEids(await v1('/_sid/v1', `id5id=${id5IdsCookie}`, {}, { id5: {} }))).toEqual([ID5_EID]);
+    expect(vendorEids(await v1('/_sid/v1', `id5id=${id5Ids({}, '0')}; id5id_last=${id5Cookie}`, {}, { id5: { cookies: ['id5id', 'id5id_last'] } }))).toEqual([]);
     expect(vendorEids(await v1('/_sid/v1', ALL, {}, { criteo: {}, uid2: {} }))).toEqual([CRITEO_EID, UID2_EID]);
   });
 
@@ -127,6 +134,23 @@ describe('vendorUid', () => {
     expect(vendorUid('criteo', encodeURIComponent(JSON.stringify({ criteoId: CRITEO })), NOW)).toEqual({ id: CRITEO });
     expect(vendorUid('unifiedid', TDID, NOW)).toEqual({ id: TDID, ext: { rtiPartner: 'TDID' } });
     expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ universal_uid: ID5 })), NOW)).toEqual({ id: ID5 });
+  });
+
+  it('reads ID5\'s ids.id5id.eid format, before universal_uid', () => {
+    expect(vendorUid('id5', id5IdsCookie, NOW)).toEqual({ id: ID5, ext: { linkType: 2 } });
+    expect(vendorUid('id5', id5Ids({ universal_uid: 'ID5*legacy' }, ID5), NOW)).toEqual({ id: ID5, ext: { linkType: 2 } });
+    // An unusable UID there: universal_uid is used; ids without id5id, and no universal_uid: no ID.
+    expect(vendorUid('id5', id5Ids({ universal_uid: ID5 }, 42), NOW)).toEqual({ id: ID5 });
+    expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ ids: { other: id5Entry(ID5) } })), NOW)).toBeUndefined();
+    expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ ids: { id5id: { eid: { uids: [] } } } })), NOW)).toBeUndefined();
+  });
+
+  it('takes each of ID5\'s opt-outs in the ids format for an opt-out', () => {
+    expect(vendorUid('id5', id5Ids({ universal_uid: '0' }, '0'), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', id5Ids({}, '0'), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', id5Ids({ universal_uid: '0' }), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', id5Ids({ privacy: { id5_consent: false } }), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', id5Ids({ ab_testing: { result: 'control' } }), NOW)).toBe(OPT_OUT);
   });
 
   it('never returns an opt-out marker as an ID', () => {
