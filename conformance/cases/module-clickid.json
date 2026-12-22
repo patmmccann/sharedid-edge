@@ -323,7 +323,7 @@
       }
     },
     {
-      "name": "with us_privacy=1YYN (an opt-out of sale), stores nothing and deletes the click IDs, while the SharedID is kept",
+      "name": "with us_privacy=1YYN (an opt-out of sale), stores nothing and deletes the click IDs and the SharedID",
       "request": {
         "path": "/_sid/v1?url=https%3A%2F%2Fwww.example.com%2F%3Fgclid%3Dabc&us_privacy=1YYN",
         "headers": {
@@ -335,11 +335,13 @@
         "cookies": [
           {
             "name": "_pubcid",
-            "value": "c29cb2ae-769d-42f6-891a-f53cadee823d"
+            "value": "",
+            "maxAge": 0
           },
           {
             "name": "_pubcid_sv",
-            "value": "c29cb2ae-769d-42f6-891a-f53cadee823d"
+            "value": "",
+            "maxAge": 0
           },
           {
             "name": "_sid_gclid",

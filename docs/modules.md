@@ -2,7 +2,7 @@
 
 Modules add IDs and signals to `/_sid/v1`, and some maintain cookies on `/_sid/sync` too. They're built into the worker but **none runs until you list it**. A few are **opt-in at build time** (marked "opt-in build" in the [module index](#module-index), and the vendor modules): you add them to your build first, as each one's README shows, so the default builds don't carry them.
 
-**Consent modules.** A module can also take part in the consent decision, as a [consent provider](../spec/SPEC.md#consent-providers): [`cmp`](../packages/modules/cmp/README.md) reads the cookie of a CMP that doesn't write a TCF TC string, and [`gpp`](../packages/modules/gpp/README.md) the US opt-outs in the GPP string (it only denies). They can deny the SharedID anywhere, or allow it where GDPR applies and there's no TC string, never overriding GPC, COPPA, the opt-out cookie or a TC string's denial. See [Consent and opt-out](consent.md).
+**Consent modules.** A module can also take part in the consent decision, as a [consent provider](../spec/SPEC.md#consent-providers): [`cmp`](../packages/modules/cmp/README.md) reads the cookie of a CMP that doesn't write a TCF TC string, and [`gpp`](../packages/modules/gpp/README.md) the US opt-outs in the GPP string (it only denies). They can deny the SharedID anywhere, or allow it where GDPR applies and there's no TC string, never overriding GPC, COPPA, a US Privacy opt-out of sale, the opt-out cookie or a TC string's denial. See [Consent and opt-out](consent.md).
 
 ## Choosing modules
 

@@ -77,7 +77,8 @@ const USE_PURPOSES: readonly number[] = [2, 3, 4, 5, 6, 7, 8, 9, 10];
  * Whether the SharedID cookie may be set or refreshed, given the consent providers' `signal` (see `consentSignal`).
  * Opt-out is checked separately, before this. In order:
  *
- * 1. Denied with Global Privacy Control (`Sec-GPC: 1`), or for a request subject to COPPA (`coppa=1`).
+ * 1. Denied with Global Privacy Control (`Sec-GPC: 1`), for a request subject to COPPA (`coppa=1`), or with a
+ *    `us_privacy` string that opts out of sale (`Y` as its third character, in either case; a shorter string doesn't).
  * 2. Denied when the providers' signal denies it, whether or not GDPR applies or there's a TC string.
  * 3. With a TC string, denied unless it is valid, consents to Purpose 1, and has consent or legitimate interest for at
  *    least one of Purposes 2 to 10, and allowed otherwise:
@@ -88,10 +89,10 @@ const USE_PURPOSES: readonly number[] = [2, 3, 4, 5, 6, 7, 8, 9, 10];
  * 6. Otherwise allowed.
  *
  * So a provider can add a denial, or lift the denial for want of a TC string under GDPR, and nothing else: never a TC
- * string's, GPC's, COPPA's or the opt-out's.
+ * string's, GPC's, COPPA's, a US Privacy opt-out of sale's or the opt-out's.
  */
 export function storageDecisionWith(config: Pick<SharedIdEdgeConfig, 'vendorId'>, consent: ConsentContext, signal?: ConsentSignal): StorageDecision {
-  if (signal === undefined || consent.gpc || consent.coppa) return storageDecision(config, consent);
+  if (signal === undefined || consent.gpc || consent.coppa || consent.usPrivacy?.charAt(2).toUpperCase() === 'Y') return storageDecision(config, consent);
   if (signal.consent === 'denied') return { allowed: false, reason: signal.reason };
   return consent.tcString === undefined ? { allowed: true } : storageDecision(config, consent);
 }
@@ -108,6 +109,7 @@ export function unreadableTcString(): string {
 export function storageDecision(config: Pick<SharedIdEdgeConfig, 'vendorId'>, consent: ConsentContext): StorageDecision {
   if (consent.gpc) return { allowed: false, reason: 'gpc' };
   if (consent.coppa) return { allowed: false, reason: 'coppa' };
+  if (consent.usPrivacy?.charAt(2).toUpperCase() === 'Y') return { allowed: false, reason: 'us-privacy' };
   if (consent.tcString !== undefined) {
     const tcf = consent.tcf;
     if (tcf === undefined) return { allowed: false, reason: unreadableTcString() };

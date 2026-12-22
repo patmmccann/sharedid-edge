@@ -81,7 +81,7 @@ Also on the web at [sharedid.dev](https://sharedid.dev).
 - [Configure Prebid.js](docs/prebid.md)
 - [Responses](docs/responses.md): every route's response, with real output
 - [Configuration reference](docs/configuration.md): every `SID_*` setting
-- [Consent and opt-out](docs/consent.md): opt-out, GPC, COPPA and TCF
+- [Consent and opt-out](docs/consent.md): opt-out, GPC, COPPA, US Privacy and TCF
 - [Modules](docs/modules.md): choosing modules, `/_sid/sync`, the traffic signal, and the module index
 - [Scheduled data updates](docs/data-updates.md): refresh private reference data on Cloudflare, AWS or Node.js, outside visitor requests
 - [Migrate from the WordPress or Drupal plugin](docs/migrating.md)

@@ -258,9 +258,10 @@ describe('the cmp module through the handler', () => {
     expect((await handler({ cookieyes: {} })(get('/_sid/sync', before))).headers.get('X-SharedID-Status')).toBeNull();
   });
 
-  it('never overrides GPC or a TC string with a grant', async () => {
+  it('never overrides GPC, a US Privacy opt-out of sale or a TC string with a grant', async () => {
     const accepted = `cookieyes-consent=${cookieyes('yes', 'yes')}`;
     expect((await handler({ cookieyes: {} })(get('/_sid/sync?gdpr=1', accepted, { 'Sec-GPC': '1' }))).headers.get('X-SharedID-Status')).toBe('denied: gpc');
+    expect((await handler({ cookieyes: {} })(get('/_sid/sync?gdpr=1&us_privacy=1YYY', accepted))).headers.get('X-SharedID-Status')).toBe('denied: us-privacy');
     expect((await handler({ cookieyes: {} })(get('/_sid/sync?gdpr=1&gdpr_consent=not-a-tc-string', accepted))).headers.get('X-SharedID-Status')).toBe('denied: tcf: invalid TC string');
   });
 

@@ -82,7 +82,8 @@
       "request": { "path": "/_sid/v1?us_privacy=1YYN", "headers": { "x-forwarded-for": "203.0.114.7", "cf-connecting-ip": "203.0.114.7", "user-agent": "Mozilla/5.0 (conformance)", "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d" } },
       "expect": {
         "status": 200,
-        "jsonIncludes": { "eids": [{ "source": "pubcid.org", "uids": [{ "id": "c29cb2ae-769d-42f6-891a-f53cadee823d", "atype": 1 }] }], "ext": { "modules": { "id5": { "status": "empty" } } } }
+        "headers": { "x-sharedid-status": "denied: us-privacy" },
+        "jsonIncludes": { "eids": [], "ext": { "modules": { "id5": { "status": "empty" } } } }
       }
     },
     {

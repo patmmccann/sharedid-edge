@@ -2,7 +2,7 @@
 
 The `gpp` module for [SharedID Edge](../../../README.md): the US privacy opt-outs in an [IAB Global Privacy Platform](https://github.com/InteractiveAdvertisingBureau/Global-Privacy-Platform) (GPP) string, for the SharedID. It reads the **US National section and the US state sections** that `gpp_sid` names, and when the visitor has **opted out of sale, sharing or targeted advertising**, the worker sets no SharedID and deletes an existing one, exactly as for Global Privacy Control.
 
-The worker's own consent check reads GPC, COPPA, the opt-out cookie and TCF. It reads the `gpp` and `gpp_sid` parameters but doesn't decode the string, so a US visitor who opted out in your CMP still gets an ID. This module decodes just the fields that matter (the opt-outs, and the known-child consents) of the US sections. It's a **consent provider** (see [Consent providers](../../../spec/SPEC.md#consent-providers)): it adds nothing to the payload, and only changes the storage decision.
+The worker's own consent check reads GPC, COPPA, the opt-out cookie, TCF and the US Privacy string (`us_privacy`, whose opt-out of sale removes the SharedID). It reads the `gpp` and `gpp_sid` parameters but doesn't decode the string, so a US visitor who opted out only in GPP still gets an ID. This module decodes just the fields that matter (the opt-outs, and the known-child consents) of the US sections. It's a **consent provider** (see [Consent providers](../../../spec/SPEC.md#consent-providers)): it adds nothing to the payload, and only changes the storage decision.
 
 **It's opt-in at build time.** Unlike the built-in modules, it isn't in the default builds: you add it to yours (below), then list it in `SID_MODULES`. The default builds don't carry it, nor the code in core that runs it.
 
@@ -67,7 +67,7 @@ The module looks only at the **US sections `gpp_sid` lists**: US National (`usna
 1. **An opt-out of sale, sharing or targeted advertising** (`SaleOptOut`, `SharingOptOut`, `TargetedAdvertisingOptOut` = 1; US National version 3's `MspaOptOut` = 1) **denies** the SharedID and deletes the ID cookies, as GPC does, wherever the visitor is and even with a TC string that allows it.
 2. **A known child without consent** (any `KnownChildSensitiveDataConsents` value of 1, "No Consent") denies too: the publisher knows the visitor is a child or teenager and has no consent to sell their data or use it for targeted advertising.
 3. **A section the module can't read** denies (`gpp: <section>: unreadable`, or `gpp: unreadable GPP string`): a malformed or truncated string, one whose header doesn't list a section `gpp_sid` names, a missing `gpp`, or a section version newer than the module knows. When `gpp_sid` says a US section applies, the string is the visitor's US opt-out signal, and one the module can't read may hold an opt-out it can't see; it fails closed, the conservative reading.
-4. **No opt-out:** nothing changes. The module never grants: it can't lift a GDPR denial, and it can't override GPC, COPPA, the opt-out cookie or a TC string.
+4. **No opt-out:** nothing changes. The module never grants: it can't lift a GDPR denial, and it can't override GPC, COPPA, a US Privacy opt-out of sale, the opt-out cookie or a TC string.
 
 **Ignored:** sections `gpp_sid` doesn't list, and non-US sections (TCF EU and Canada, which the worker reads as a TC string only from `gdpr_consent` or the `euconsent-v2` cookie; `uspv1`, the old US Privacy string). A `gpp` without `gpp_sid` changes nothing, and so does any `gpp` when `gpp_sid` lists no US section.
 

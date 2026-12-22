@@ -56,30 +56,30 @@ These sizes were measured on this version of the code by `npm run snippet:sizes 
 
 | `SID_MODULES` | With the TCF decoder (the default), bytes | `--no-tcf`, bytes |
 | --- | --- | --- |
-| none (SharedID only) | 22,496 (22.0 KB): fits, 10,272 spare | 20,793 (20.3 KB): fits, 11,975 spare |
-| `clickid` | 24,879 (24.3 KB): fits, 7,889 spare | 23,176 (22.6 KB): fits, 9,592 spare |
-| [`cmp`](../../modules/cmp/README.md) | 26,281 (25.7 KB): fits, 6,487 spare | 24,577 (24.0 KB): fits, 8,191 spare |
-| [`gpp`](../../modules/gpp/README.md) | 25,507 (24.9 KB): fits, 7,261 spare | 23,800 (23.2 KB): fits, 8,968 spare |
-| `reflect` | 26,571 (25.9 KB): fits, 6,197 spare | 24,866 (24.3 KB): fits, 7,902 spare |
-| `ua` (the default parser: isbot, the bot flag only) | 31,321 (30.6 KB): fits, 1,447 spare | 29,615 (28.9 KB): fits, 3,153 spare |
-| [`tag-gateway`](../../modules/tag-gateway/README.md) | 30,785 (30.1 KB): fits, 1,983 spare | 29,057 (28.4 KB): fits, 3,711 spare |
-| `ip,clickid` | 26,745 (26.1 KB): fits, 6,023 spare | 25,019 (24.4 KB): fits, 7,749 spare |
-| `ip,reflect` | 28,438 (27.8 KB): fits, 4,330 spare | 26,710 (26.1 KB): fits, 6,058 spare |
-| `reflect,clickid` | 28,957 (28.3 KB): fits, 3,811 spare | 27,252 (26.6 KB): fits, 5,516 spare |
-| `ip,geo,bot` | 29,044 (28.4 KB): fits, 3,724 spare | 27,318 (26.7 KB): fits, 5,450 spare |
-| `cmp,reflect` | 30,363 (29.7 KB): fits, 2,405 spare | 28,656 (28.0 KB): fits, 4,112 spare |
-| `gpp,reflect` | 29,589 (28.9 KB): fits, 3,179 spare | 27,884 (27.2 KB): fits, 4,884 spare |
-| `cmp,gpp` | 28,699 (28.0 KB): fits, 4,069 spare | 26,993 (26.4 KB): fits, 5,775 spare |
-| `cmp,gpp,reflect` | 32,782 (32.0 KB): **over** by 14 | 31,077 (30.3 KB): fits, 1,691 spare |
-| `reflect,tag-gateway` | 34,868 (34.1 KB): **over** by 2,100 | 33,141 (32.4 KB): **over** by 373 |
-| `ip,geo,reflect,bot,clickid` | 35,514 (34.7 KB): **over** by 2,746 | 33,784 (33.0 KB): **over** by 1,016 |
-| `ip,geo,reflect,bot,ua,clickid` | 44,345 (43.3 KB): **over** by 11,577 | 42,620 (41.6 KB): **over** by 9,852 |
-| `ua` with Bowser | 67,327 (65.7 KB): **over** by 34,559 | 65,621 (64.1 KB): **over** by 32,853 |
+| none (SharedID only) | 22,581 (22.1 KB): fits, 10,187 spare | 20,878 (20.4 KB): fits, 11,890 spare |
+| `clickid` | 24,964 (24.4 KB): fits, 7,804 spare | 23,261 (22.7 KB): fits, 9,507 spare |
+| [`cmp`](../../modules/cmp/README.md) | 26,410 (25.8 KB): fits, 6,358 spare | 24,706 (24.1 KB): fits, 8,062 spare |
+| [`gpp`](../../modules/gpp/README.md) | 25,636 (25.0 KB): fits, 7,132 spare | 23,929 (23.4 KB): fits, 8,839 spare |
+| `reflect` | 26,656 (26.0 KB): fits, 6,112 spare | 24,951 (24.4 KB): fits, 7,817 spare |
+| `ua` (the default parser: isbot, the bot flag only) | 31,406 (30.7 KB): fits, 1,362 spare | 29,700 (29.0 KB): fits, 3,068 spare |
+| [`tag-gateway`](../../modules/tag-gateway/README.md) | 30,870 (30.1 KB): fits, 1,898 spare | 29,142 (28.5 KB): fits, 3,626 spare |
+| `ip,clickid` | 26,830 (26.2 KB): fits, 5,938 spare | 25,104 (24.5 KB): fits, 7,664 spare |
+| `ip,reflect` | 28,523 (27.9 KB): fits, 4,245 spare | 26,795 (26.2 KB): fits, 5,973 spare |
+| `reflect,clickid` | 29,042 (28.4 KB): fits, 3,726 spare | 27,337 (26.7 KB): fits, 5,431 spare |
+| `ip,geo,bot` | 29,129 (28.4 KB): fits, 3,639 spare | 27,403 (26.8 KB): fits, 5,365 spare |
+| `cmp,reflect` | 30,492 (29.8 KB): fits, 2,276 spare | 28,785 (28.1 KB): fits, 3,983 spare |
+| `gpp,reflect` | 29,718 (29.0 KB): fits, 3,050 spare | 28,013 (27.4 KB): fits, 4,755 spare |
+| `cmp,gpp` | 28,828 (28.2 KB): fits, 3,940 spare | 27,122 (26.5 KB): fits, 5,646 spare |
+| `cmp,gpp,reflect` | 32,911 (32.1 KB): **over** by 143 | 31,206 (30.5 KB): fits, 1,562 spare |
+| `reflect,tag-gateway` | 34,953 (34.1 KB): **over** by 2,185 | 33,226 (32.4 KB): **over** by 458 |
+| `ip,geo,reflect,bot,clickid` | 35,599 (34.8 KB): **over** by 2,831 | 33,869 (33.1 KB): **over** by 1,101 |
+| `ip,geo,reflect,bot,ua,clickid` | 44,430 (43.4 KB): **over** by 11,662 | 42,705 (41.7 KB): **over** by 9,937 |
+| `ua` with Bowser | 67,412 (65.8 KB): **over** by 34,644 | 65,706 (64.2 KB): **over** by 32,938 |
 
 In short:
 
 - **Fit with the TCF decoder:** every single module except `ua` with Bowser, every pair above except `reflect,tag-gateway`, and `cmp,gpp`. `ua` and `tag-gateway` leave little room for anything else.
-- **Fit only with `--no-tcf`:** `cmp,gpp,reflect`. It's right at the limit with the decoder: a few bytes of settings decide it (14 bytes over with the example's settings above; 7 bytes under with `SID_COOKIE_DOMAIN` `host-only` and no `domain` on the `reflect` cookie). Plan on `--no-tcf` or the Worker for it.
+- **Fit only with `--no-tcf`:** `cmp,gpp,reflect`, about 1.5 KB under the limit that way and just over it with the decoder (143 bytes over with the example's settings above, 122 with `SID_COOKIE_DOMAIN` `host-only` and no `domain` on the `reflect` cookie). Or drop `gpp` and rely on US Privacy, if your CMP sends it: `cmp,reflect` fits with the decoder.
 - **Don't fit either way:** `reflect,tag-gateway`, `ip,geo,reflect,bot,clickid` and anything larger, and `ua` with Bowser (Bowser alone is about 33 KB). Use the Worker, or drop modules.
 
 The Snippet ships its settings already validated. The build checks them as the Worker checks its variables (core's settings and each module's `SID_MODULE_CONFIG` entry, with the same error messages), and bundles the result rather than the code that checks it, so the Snippet doesn't carry the validators, their patterns or their error messages. It also leaves out code your settings can't reach: the per-site handling without `SID_HOSTS`, `reflect`'s per-cookie backups and `prefer` comparisons when no cookie uses them, and core's consent-provider code without a module that has one (`cmp`, `gpp`). So the sizes above depend a little on the settings, and the build prints yours. An invalid setting therefore fails the build, never a live request: the build is the only place a Snippet's settings are checked. `npm run test:snippet` (in CI) builds Snippets for the conformance cases' configurations and others, checks each answers exactly as the Worker with the same settings, and checks that invalid settings fail the build with the Worker's message.
@@ -91,7 +91,7 @@ The User-Agent parser is part of the size: the `ua` module bundles only `isbot` 
 In the order to try them:
 
 1. **Leave the TCF decoder out** with `--no-tcf`, if the site never needs TCF. It saves about 1.7 KB, enough for a combination that's just over. What it gives up: a request carrying a TC string gets no SharedID ([Leaving TCF out](#leaving-tcf-out)).
-2. **Use US Privacy instead of the `gpp` module,** if the USP string covers what you need. Core already reads `us_privacy`, so it costs nothing; the `gpp` module adds about 3 KB. The two don't do the same thing: read [US Privacy (USP) or the `gpp` module](#us-privacy-usp-or-the-gpp-module) first.
+2. **Use US Privacy instead of the `gpp` module,** if your CMP still sends a USP string. Core already reads `us_privacy`, and its opt-out of sale removes the SharedID as the `gpp` module's opt-outs do, so it costs nothing extra; the `gpp` module adds about 3 KB. It reads less than GPP does: see [US Privacy (USP) or the `gpp` module](#us-privacy-usp-or-the-gpp-module).
 3. **Drop modules** from `SID_MODULES`. The over-limit build lists each module's size and a set that fits.
 4. **Use the Worker** (the rest of this page). It has no such limit and takes every module, secrets included; it's billed per request past the free tier.
 
@@ -103,19 +103,21 @@ Without the decoder a TC string can't be read, so it's treated as an unreadable 
 
 #### US Privacy (USP) or the `gpp` module
 
-Both carry US privacy choices, but they're read in different places and do different things.
+Both carry US privacy choices, and an opt-out in either removes the SharedID. USP is the lighter of the two: core reads it, so it adds nothing to a Snippet, but it says less.
 
 | | US Privacy (USP) | The [`gpp`](../../modules/gpp/README.md) module |
 | --- | --- | --- |
-| Size in a Snippet | Nothing extra: core reads it | About 3 KB (3,011 bytes on its own above) |
-| The signal | The IAB's four-character US Privacy string, from the `us_privacy` parameter (the `clickid` module also reads the `usprivacy` cookie). Only the third character counts: `Y` is an opt-out of sale | The GPP string's US sections that `gpp_sid` lists: US National and each state's section, with their opt-outs of sale, sharing and targeted advertising, and known-child flags |
-| What an opt-out does | Keeps the SharedID. Removes what locates or describes the visitor in detail, and click IDs (table below) | Removes the SharedID: no ID is set and existing ID cookies are deleted, as with Global Privacy Control. Doesn't change precise location, which follows USP, GPC, COPPA and TCF |
-| An unreadable string | Changes nothing (only a third character of `Y` counts) | Denies, the conservative reading |
+| Size in a Snippet | Nothing extra: core reads it | About 3 KB (3,055 bytes on its own above) |
+| The signal | The IAB's four-character US Privacy string, from the `us_privacy` parameter (for its click IDs only, the `clickid` module also reads the `usprivacy` cookie). Only the third character counts: `Y` is an opt-out of sale | The GPP string's US sections that `gpp_sid` lists: US National and each state's section, with their opt-outs of sale, sharing and targeted advertising, and known-child flags |
+| What an opt-out does | Removes the SharedID: no ID is set and existing ID cookies are deleted, as with Global Privacy Control (`X-SharedID-Status: denied: us-privacy`). Also removes what locates or describes the visitor in detail, and click IDs (table below) | Removes the SharedID the same way (`X-SharedID-Status: denied: gpp: …`). Doesn't change precise location, which follows USP, GPC, COPPA and TCF |
+| Which opt-outs count | Only an opt-out of sale | Opt-outs of sale, sharing and targeted advertising, and a known child without consent |
+| An unreadable string | Changes nothing (only a third character of `Y` counts, in either case; a shorter string has none) | Denies, the conservative reading |
+| A consent module's grant (`cmp`) | Can't override it | Can't override it |
 | Other frameworks | None | Only the US sections; non-US sections, and the US Privacy section inside GPP, are ignored |
 
-Both reach the worker only when the request carries them: Prebid.js's sync with `pixelConsent: true` adds `us_privacy` and `gpp`/`gpp_sid` when its consent management modules have them ([Configure Prebid.js](../../../docs/prebid.md)), or add them to your own `/_sid/v1` calls. Global Privacy Control, COPPA and the opt-out cookie remove the SharedID with either.
+Both reach the worker only when the request carries them: Prebid.js's sync with `pixelConsent: true` adds `us_privacy` and `gpp`/`gpp_sid` when its consent management modules have them ([Configure Prebid.js](../../../docs/prebid.md)), or add them to your own `/_sid/v1` calls. Global Privacy Control, COPPA and the opt-out cookie remove the SharedID with either, and so does a USP opt-out of sale when both are on.
 
-**USP is enough** when your CMP still sends a US Privacy string and the outcome above is what you want: visitors who opt out of sale keep a first-party SharedID, without precise location, detailed device data or click IDs. **Use the `gpp` module** when an opt-out of sale, sharing or targeted advertising must remove the SharedID itself, when you need the state sections or US National, or when your CMP sends only GPP (the IAB has deprecated the US Privacy string in favour of GPP, so many CMPs now do). In a Snippet that doesn't fit with `gpp`, use `--no-tcf` or the Worker rather than give up a signal you need.
+**USP is enough** when your CMP still sends a US Privacy string and an opt-out of sale is the choice you need to honour: those visitors get no SharedID, and lose an existing one, without the `gpp` module's 3 KB. **Use the `gpp` module** when opt-outs of sharing or targeted advertising, or the known-child flags, must remove the SharedID too, when you need the state sections or US National, or when your CMP sends only GPP (the IAB has deprecated the US Privacy string in favour of GPP, so many CMPs now do). In a Snippet that doesn't fit with `gpp`, use `--no-tcf` or the Worker rather than give up a signal you need.
 
 The common US Privacy strings, and what each means here (from core's `consent.ts` and the modules' own rules):
 
@@ -123,7 +125,7 @@ The common US Privacy strings, and what each means here (from core's `consent.ts
 | --- | --- | --- |
 | `1---` | The US Privacy framework doesn't apply to this visitor | Nothing changes |
 | `1YNY` | Notice given, not opted out of sale, covered by the IAB's Limited Service Provider Agreement | Nothing changes |
-| `1YYY` | Notice given, opted out of sale, covered by the Limited Service Provider Agreement | The SharedID is still set and kept, and `reflect` still runs. `ip` returns no address, `geo` leaves out `city`, `zip`, `lat` and `lon`, `ua` sends only low-entropy fields, `clickid` stores no click ID and deletes those it finds, and `tag-gateway` forwards without the client IP or precise location headers (country and region are still sent). On the Worker, the `encrypted-ip` module and the `id5` and `intentiq` vendor modules send nothing, and `ec` returns no ID and deletes its cookie |
+| `1YYY` | Notice given, opted out of sale, covered by the Limited Service Provider Agreement | The SharedID is removed: no ID is set, existing ID cookies are deleted, and the response has `X-SharedID-Status: denied: us-privacy`. `reflect` doesn't reflect or restore, and deletes its keeper and backups. `ip` returns no address, `geo` leaves out `city`, `zip`, `lat` and `lon`, `ua` sends only low-entropy fields, `clickid` stores no click ID and deletes those it finds, and `tag-gateway` forwards without the client IP or precise location headers (country and region are still sent). On the Worker, the `encrypted-ip` module and the `id5` and `intentiq` vendor modules send nothing, and `ec` returns no ID and deletes its cookie |
 
 ### The 5 ms CPU limit
 

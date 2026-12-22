@@ -360,6 +360,21 @@ describe('storageDecision', () => {
     expect(storageDecision(vendorMode, consent('coppa=1'))).toEqual(denied('coppa'));
     expect(storageDecision(publisherMode, consent('coppa=0')).allowed).toBe(true);
   });
+  it('denies storage with a us_privacy opt-out of sale (a Y third character), like GPC, whatever the TC string says', () => {
+    for (const usp of ['1YYY', '1NYN', '1-Y-', '1yyy', '1NY']) {
+      expect(storageDecision(publisherMode, consent(`us_privacy=${usp}`))).toEqual(denied('us-privacy'));
+    }
+    expect(storageDecision(publisherMode, consent(`us_privacy=1YYY&gdpr=1&gdpr_consent=${publisherTc([1, 2])}`))).toEqual(denied('us-privacy'));
+    expect(storageDecision(vendorMode, consent('us_privacy=1YYY'))).toEqual(denied('us-privacy'));
+    expect(storageDecision(publisherMode, consent('us_privacy=1YYY', { gpc: true }))).toEqual(denied('gpc'));
+    expect(storageDecision(publisherMode, consent('us_privacy=1YYY&coppa=1'))).toEqual(denied('coppa'));
+  });
+  it('leaves storage alone with a us_privacy string that doesn\'t opt out of sale, or is too short or malformed', () => {
+    for (const usp of ['1YNY', '1---', '1NNN', '1Y', 'Y', 'YY', '%20%20', 'bad', '1YN']) {
+      expect(storageDecision(publisherMode, consent(`us_privacy=${usp}`))).toEqual({ allowed: true });
+    }
+    expect(storageDecision(publisherMode, consent('us_privacy=1YNY&gdpr=1'))).toEqual(denied('tcf: GDPR applies and there is no TC string'));
+  });
   it('denies storage when GDPR applies and there is no TC string', () => {
     expect(storageDecision(publisherMode, consent('gdpr=1'))).toEqual(denied('tcf: GDPR applies and there is no TC string'));
     expect(storageDecision(publisherMode, consent('', { isEU: true }))).toEqual(denied('tcf: GDPR applies and there is no TC string'));
@@ -399,7 +414,7 @@ describe('storageDecision', () => {
     const refused = { consent: 'denied', reason: 'cmp: cookiebot: marketing' } as const;
 
     it('is the same as without one when there is no signal', () => {
-      for (const query of ['', 'gdpr=1', 'gdpr=0', `gdpr=1&gdpr_consent=${publisherTc([1, 2])}`, `gdpr=1&gdpr_consent=${publisherTc([2])}`, 'gdpr_consent=bad', 'coppa=1']) {
+      for (const query of ['', 'gdpr=1', 'gdpr=0', `gdpr=1&gdpr_consent=${publisherTc([1, 2])}`, `gdpr=1&gdpr_consent=${publisherTc([2])}`, 'gdpr_consent=bad', 'coppa=1', 'us_privacy=1YYY', 'us_privacy=1YNY']) {
         expect(storageDecisionWith(publisherMode, consent(query), undefined)).toEqual(storageDecision(publisherMode, consent(query)));
         expect(storageDecisionWith(publisherMode, consent(query))).toEqual(storageDecision(publisherMode, consent(query)));
       }
@@ -416,6 +431,10 @@ describe('storageDecision', () => {
       expect(storageDecisionWith(vendorMode, consent(`gdpr=1&gdpr_consent=${publisherTc([1, 2])}`), granted)).toEqual(denied('tcf: no consent for vendor 755'));
       expect(storageDecisionWith(publisherMode, consent('gdpr=1', { gpc: true }), granted)).toEqual(denied('gpc'));
       expect(storageDecisionWith(publisherMode, consent('gdpr=1&coppa=1'), granted)).toEqual(denied('coppa'));
+      expect(storageDecisionWith(publisherMode, consent('us_privacy=1YYY'), granted)).toEqual(denied('us-privacy'));
+      expect(storageDecisionWith(publisherMode, consent('gdpr=1&us_privacy=1YYY'), granted)).toEqual(denied('us-privacy'));
+      expect(storageDecisionWith(publisherMode, consent(`gdpr=1&us_privacy=1YYY&gdpr_consent=${publisherTc([1, 2])}`), granted)).toEqual(denied('us-privacy'));
+      expect(storageDecisionWith(publisherMode, consent('gdpr=1&us_privacy=1YNY'), granted)).toEqual({ allowed: true });
       expect(storageDecisionWith(publisherMode, consent(`gdpr=1&gdpr_consent=${publisherTc([1, 2])}`), granted)).toEqual({ allowed: true });
     });
     it('denies with a denial everywhere: without GDPR, and over a TC string that allows storage', () => {
@@ -424,9 +443,11 @@ describe('storageDecision', () => {
       expect(storageDecisionWith(publisherMode, consent('gdpr=1'), refused)).toEqual(denied('cmp: cookiebot: marketing'));
       expect(storageDecisionWith(publisherMode, consent(`gdpr=1&gdpr_consent=${publisherTc([1, 2])}`), refused)).toEqual(denied('cmp: cookiebot: marketing'));
     });
-    it('keeps GPC and COPPA as the reason before a denial', () => {
+    it('keeps GPC, COPPA and a US Privacy opt-out of sale as the reason before a denial', () => {
       expect(storageDecisionWith(publisherMode, consent('', { gpc: true }), refused)).toEqual(denied('gpc'));
       expect(storageDecisionWith(publisherMode, consent('coppa=1'), refused)).toEqual(denied('coppa'));
+      expect(storageDecisionWith(publisherMode, consent('us_privacy=1YYY'), refused)).toEqual(denied('us-privacy'));
+      expect(storageDecisionWith(publisherMode, consent('us_privacy=1YNY'), refused)).toEqual(denied('cmp: cookiebot: marketing'));
     });
   });
 });
