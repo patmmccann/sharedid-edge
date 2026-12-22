@@ -268,6 +268,16 @@ describe('the revocation marker (_pubcid_rv)', () => {
     expect((await old.json() as PayloadV1).sharedid).toBe(MINTED);
   });
 
+  it('never adopts a cookie or id equal to any recovery copy the request carries, on any domain', async () => {
+    // A host-only and a parent-domain recovery copy with different IDs: both are from before the withdrawal.
+    const cookie = await handler({ SID_COOKIE_DOMAIN: 'auto' })(get('/_sid/v1', { Cookie: `_pubcid_sv=${UUID}; _pubcid_sv=${OTHER}; _pubcid=${OTHER}; _pubcid_rv=1` }));
+    expect(cookie.headers.get('X-SharedID-Source')).toBe('minted');
+    expect((await cookie.json() as PayloadV1).sharedid).toBe(MINTED);
+    const param = await handler({ SID_COOKIE_DOMAIN: 'auto' })(get(`/_sid/sync?id=pubcid:${OTHER}`, { Cookie: `_pubcid_sv=${UUID}; _pubcid_sv=${OTHER}; _pubcid_rv=1` }));
+    expect(param.headers.get('X-SharedID-Source')).toBe('minted');
+    expect(cookieNamed(param, '_pubcid')?.value).toBe(MINTED);
+  });
+
   it('without consent, deletes the ID cookies and the marker', async () => {
     for (const headers of [{ Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1`, 'Sec-GPC': '1' }, { Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1; _pubcid_optout=1` }]) {
       const response = await handler()(get('/_sid/sync', headers));

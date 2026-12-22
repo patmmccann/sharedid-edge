@@ -244,7 +244,9 @@ function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, in
         let skipped = decision.allowed && skipsBot(config, mergeTraffic(platformTraffic));
         let state: IdState = NO_ID;
         if (decision.allowed && !skipped) {
-          state = resolveId(config, cookies, route === ROUTES.sync ? idFromSyncParam(url.searchParams.get('id')) : undefined, newId, revoked);
+          // With the marker, the IDs from before the withdrawal: every recovery copy the request carries, from any domain.
+          const old = revoked ? new Set(config.recoveryCookieName === undefined ? [] : cookieValues(cookieHeader, config.recoveryCookieName)) : undefined;
+          state = resolveId(config, cookies, route === ROUTES.sync ? idFromSyncParam(url.searchParams.get('id')) : undefined, newId, old);
         }
 
         // Modules run on both routes (on /sync, those configured for it). Their traffic reports join the platform's, so
@@ -437,17 +439,16 @@ function routeOf(pathname: string, basePath: string): Route | undefined {
  * 3. The ID Prebid.js sends in `?id=` (on a first visit it calls `pixelUrl` before writing its own cookie).
  * 4. With `create`, a new one.
  *
- * With `revoked` (the revocation marker), the recovery copy holds the ID from before the withdrawal: it's never used,
- * and neither is a cookie or `?id=` equal to it, so the ID is a new one the page minted since, or a new one minted here.
+ * With `old` (the revocation marker: every value the request carries for the recovery copy, which may be on several
+ * domains), those are IDs from before the withdrawal: none is used, and neither is a cookie or `?id=` equal to one, so
+ * the ID is a new one the page minted since, or a new one minted here.
  */
-function resolveId(config: SharedIdEdgeConfig, cookies: ReadonlyMap<string, string>, paramId: string | undefined, newId: () => string, revoked: boolean): IdState {
+function resolveId(config: SharedIdEdgeConfig, cookies: ReadonlyMap<string, string>, paramId: string | undefined, newId: () => string, old: ReadonlySet<string> | undefined): IdState {
   const recoveryId = config.recoveryCookieName === undefined ? undefined : cookies.get(config.recoveryCookieName);
   const cookieId = cookies.get(config.cookieName);
-  // The ID from before a withdrawal, which nothing may bring back.
-  const old = revoked ? recoveryId : undefined;
-  if (!revoked && isValidId(recoveryId)) return { id: recoveryId, source: recoveryId === cookieId ? 'cookie' : 'recovery' };
-  if (isValidId(cookieId) && cookieId !== old) return { id: cookieId, source: 'cookie' };
-  if (paramId !== undefined && paramId !== old) return { id: paramId, source: 'param' };
+  if (old === undefined && isValidId(recoveryId)) return { id: recoveryId, source: recoveryId === cookieId ? 'cookie' : 'recovery' };
+  if (isValidId(cookieId) && old?.has(cookieId) !== true) return { id: cookieId, source: 'cookie' };
+  if (paramId !== undefined && old?.has(paramId) !== true) return { id: paramId, source: 'param' };
   if (config.create) return { id: newId(), source: 'minted' };
   return { id: undefined, source: undefined };
 }
