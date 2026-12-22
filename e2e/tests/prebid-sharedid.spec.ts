@@ -799,8 +799,8 @@ test('with Lotame\'s real ID hosts, the _cc_id from Lotame\'s answer is server-s
   expect(kept?.days).toBeGreaterThan(268);
 });
 
-// Prebid.js's Criteo ID (criteoIdSystem) and Teads ID (teadsIdSystem) modules, loaded with ?criteo= and ?teads= (on, as
-// publishers configure them, or serverSet, with storage.serverSet). Their ID hosts are fixed in the modules
+// Prebid.js's Criteo ID (criteoIdSystem) and Teads ID (teadsIdSystem) modules, loaded with ?criteo=on and ?teads= (on, as
+// publishers configure them, or, for Teads, serverSet, with storage.serverSet). Their ID hosts are fixed in the modules
 // (gum.criteo.com, at.teads.tv), so these tests answer them from a stub in the browser (page.route): nothing goes to
 // Criteo or Teads. Both modules ask again on every page view and write their cookies from page script whenever they
 // get an answer: Criteo's cto_bidid and cto_bundle (390 days) on the root domain, Teads' _tfpvi (365 days) host-only.
@@ -816,7 +816,7 @@ const TEADS_ID = 'e2e-teads-viewer-id-0001';
 const LOCAL_VENDORS = 'local only: the live deployments don\'t reflect Criteo\'s or Teads\' cookies';
 const NEEDS_SERVER_SET = (pr: number): string =>
   `needs the Prebid.js release that includes prebid/Prebid.js#${String(pr)} (storage.serverSet for this module); the pinned prebid.js rewrites unchanged cookies`;
-/** Whether the pinned prebid.js has the Criteo and Teads modules' storage.serverSet. Flip when it does. */
+/** Whether the pinned prebid.js has the Teads module's storage.serverSet. Flip when it does. */
 const VENDOR_SERVER_SET = false;
 
 /** Answers gum.criteo.com with a fixed bidId and bundle; returns the `bundle` each request sent. */
@@ -946,17 +946,20 @@ for (const [vendor, path, names, cookies] of [
   });
 }
 
-for (const [vendor, possessive, pr, sentOf, stub, names, cookies] of [
-  ['Criteo', 'Criteo\'s', 16605, CRITEO_BUNDLE, stubCriteo, CRITEO, ['cto_bidid', 'cto_bundle']],
-  ['Teads', 'Teads\'', 16606, TEADS_ID, stubTeads, TEADS, ['_tfpvi']]
+// Criteo has no storage.serverSet test: it re-encrypts cto_bidid and cto_bundle on every call, so its answers carry new
+// values on every page view and the module writes them from page script. The stub answers with the same values, and the
+// Criteo test shows the module writes them even then.
+for (const [vendor, possessive, sentOf, stub, names, cookies, serverSetModes] of [
+  ['Criteo', 'Criteo\'s', CRITEO_BUNDLE, stubCriteo, CRITEO, ['cto_bidid', 'cto_bundle'], [false]],
+  ['Teads', 'Teads\'', TEADS_ID, stubTeads, TEADS, ['_tfpvi'], [true, false]]
 ] as const) {
   const param = vendor === 'Criteo' ? 'criteo' : 'teads';
-  for (const serverSet of [true, false]) {
+  for (const serverSet of serverSetModes) {
     test(serverSet
       ? `with storage.serverSet, ${possessive} refresh with an unchanged value doesn't write ${cookies.join(' or ')} from page script`
       : `without storage.serverSet, ${possessive} refresh writes the unchanged ${cookies.join(' and ')} from page script again`, async ({ page, context }) => {
       test.skip(LIVE, LOCAL_VENDORS);
-      test.skip(serverSet && !VENDOR_SERVER_SET, NEEDS_SERVER_SET(pr));
+      test.skip(serverSet && !VENDOR_SERVER_SET, NEEDS_SERVER_SET(16606));
       const path = `/?${param}=${serverSet ? 'serverSet' : 'on'}&storageControl=off`;
       const sent = await stub(page);
       await recordCookieWrites(page, names);
