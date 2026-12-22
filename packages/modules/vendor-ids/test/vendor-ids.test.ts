@@ -198,6 +198,7 @@ describe('consent', () => {
     await omitted('/_sid/v1?us_privacy=1YYN');
     await omitted('/_sid/v1', {}, `usprivacy=1YYN; ${ALL}`);
     expect(vendorEids(await v1('/_sid/v1?us_privacy=1YNN', ALL))).toHaveLength(4);
+    expect(vendorEids(await v1('/_sid/v1?us_privacy=1YNN', `usprivacy=1YYN; ${ALL}`))).toHaveLength(4); // The parameter wins.
   });
 
   it('returns nothing with a US opt-out in the GPP string, whether or not the gpp module runs', async () => {

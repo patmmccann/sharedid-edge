@@ -93,15 +93,14 @@ export function vendorIdsSettings(config: Readonly<Record<string, unknown>>): Ve
 /**
  * Why no vendor ID may be returned for this request, or undefined if consent allows them (each vendor's own check,
  * {@link vendorDenial}, comes after): the SharedID's storage decision (opt-out, GPC, COPPA, a consent provider's
- * denial, the TC string), a `us_privacy` opt-out of sale (the parameter, else the `usprivacy` cookie), a US opt-out
- * in the GPP string (the `gpp` module's rules, whether or not that module is in `SID_MODULES`), and a consent module's
- * restriction (`ConsentContext.restricted`) of `vendors`, since every ID returned is a vendor's, or of Purpose 1, which
- * every vendor's ID needs.
+ * denial, the TC string, a `us_privacy` parameter's opt-out of sale), the `usprivacy` cookie's opt-out of sale when
+ * there's no `us_privacy` parameter, a US opt-out in the GPP string (the `gpp` module's rules, whether or not that
+ * module is in `SID_MODULES`), and a consent module's restriction (`ConsentContext.restricted`) of `vendors`, since
+ * every ID returned is a vendor's, or of Purpose 1, which every vendor's ID needs.
  */
 export function requestDenial(storage: StorageDecision, consent: ConsentContext, cookies: ReadonlyMap<string, string>): string | undefined {
   if (!storage.allowed) return storage.reason;
-  const usPrivacy = consent.usPrivacy ?? cookies.get(US_PRIVACY_COOKIE);
-  if (usPrivacy?.charAt(2).toUpperCase() === 'Y') return 'us-privacy';
+  if (consent.usPrivacy === undefined && cookies.get(US_PRIVACY_COOKIE)?.charAt(2).toUpperCase() === 'Y') return 'us-privacy';
   const gpp = gppSignal(consent.gppString, consent.gppSid);
   if (gpp?.consent === 'denied') return `gpp: ${gpp.reason}`;
   return consent.restricted?.vendors ?? consent.restricted?.purposes?.[1];
