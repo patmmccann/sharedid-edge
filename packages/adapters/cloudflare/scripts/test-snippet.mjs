@@ -40,8 +40,11 @@ const MODULES = {
   clickid: ['@sharedid-edge/module-clickid', 'clickIdModule'],
   cmp: ['@sharedid-edge/module-cmp', 'cmpModule'],
   gpp: ['@sharedid-edge/module-gpp', 'gppModule'],
+  gcm: ['@sharedid-edge/module-gcm', 'gcmModule'],
   'tag-gateway': ['@sharedid-edge/module-tag-gateway', 'tagGatewayModule']
 };
+/** Conformance case files whose modules don't fit in a Snippet with the TCF decoder: the gcm module with ua or tag-gateway. */
+const OVER_LIMIT = new Set(['module-gcm-ua.json', 'module-gcm-tag-gateway.json']);
 /** Settings a Snippet refuses (secrets, trusted upstream): case files with them aren't Snippet configurations. */
 const NOT_SNIPPET = /^SID_(MODULE_SECRETS|UPSTREAM_|CLIENT_IP_HEADER$|LOCATION_HEADERS$)/;
 
@@ -289,6 +292,8 @@ try {
     const config = { SID_COOKIE_DOMAIN: 'host-only', ...file.config };
     // Bowser alone is over the Snippet's size limit.
     if (file.build.includes('bowser')) continue;
+    // A consent module with ua or tag-gateway is over it too (as gpp is), so the Worker takes those.
+    if (OVER_LIMIT.has(file.file)) continue;
     const env = asEnv(config);
     if (modulesOf(env).some(m => m === undefined)) continue;
     // A configuration that makes a module an error on every request in the Worker fails the Snippet build (section 3).

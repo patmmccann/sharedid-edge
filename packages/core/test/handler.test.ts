@@ -753,6 +753,92 @@ describe('consent providers (a module\'s consent hook)', () => {
   });
 });
 
+describe('consent restrictions (a module\'s restrict hook)', () => {
+  type Restrictions = ReturnType<NonNullable<Parameters<typeof defineModule>[0]['restrict']>>;
+  /** A consent module whose restrictions come from the request's `r` parameter (a JSON object). */
+  const restricting = (name = 'r', seen: string[] = []): Parameters<typeof defineModule>[0] => defineModule({
+    name,
+    restrict: ({ url }) => {
+      seen.push(url.pathname);
+      const given = url.searchParams.get(name);
+      return given === null ? undefined : JSON.parse(given) as Restrictions;
+    },
+    run: () => undefined
+  });
+  const vendor = defineModule({
+    name: 'vendor', gvlid: 131, purposes: [1], run: () => ({ ortb2: { vendor: 1 } }),
+    optOutCookies: () => [{ name: 'vendor_id', value: '', maxAgeSeconds: 0, httpOnly: true }]
+  });
+  const p7 = defineModule({ name: 'p7', purposes: [7], run: () => ({ ortb2: { p7: 1 } }) });
+  const p4 = defineModule({ name: 'p4', purposes: [3, 4], run: () => ({ ortb2: { p4: 1 } }) });
+  const plain = defineModule({ name: 'plain', run: ({ consent }) => ({ ortb2: { restricted: consent.restricted ?? null } }) });
+  const h = handler({ SID_MODULES: 'r,vendor,p7,p4,plain' }, { modules: [restricting(), vendor, p7, p4, plain] });
+  const v1 = async (restrictions: unknown, query = '', headers: Record<string, string> = {}): Promise<{ response: Response; payload: PayloadV1 }> => {
+    const response = await h(get(`/_sid/v1?r=${encodeURIComponent(JSON.stringify(restrictions))}${query}`, headers));
+    return { response, payload: await response.clone().json() as PayloadV1 };
+  };
+  const reasons = (payload: PayloadV1): Record<string, string | undefined> => Object.fromEntries(Object.entries(payload.ext.modules).map(([name, report]) => [name, report.reason]));
+
+  it('skips vendor modules on vendors, wherever the visitor is and whatever the TC string, and deletes their cookies', async () => {
+    const allowing = `&gdpr=1&gdpr_consent=${tcString([1], { vendors: [131], publisher: [1, 3, 4, 7] })}`;
+    for (const query of ['', '&gdpr=0', allowing]) {
+      const { response, payload } = await v1({ vendors: 'no vendors' }, query, { Cookie: 'vendor_id=abc' });
+      expect(payload.ext.modules['vendor']).toEqual({ ms: 0, status: 'skipped', reason: 'r: no vendors' });
+      expect(cookieNamed(response, 'vendor_id')?.attributes.get('max-age')).toBe('0');
+      expect(payload.ortb2).toMatchObject({ p7: 1, p4: 1 });
+    }
+    // The storage decision is the consent signals', untouched.
+    expect((await v1({ vendors: 'no vendors' })).response.headers.get('X-SharedID-Status')).toBeNull();
+  });
+
+  it('skips the modules declaring a restricted purpose; vendors comes first for a vendor module', async () => {
+    expect(reasons((await v1({ purposes: { 7: 'no 7' } })).payload)).toMatchObject({ vendor: undefined, p7: 'r: no 7', p4: undefined });
+    expect(reasons((await v1({ purposes: { 4: 'no 4', 1: 'no 1' } })).payload)).toMatchObject({ vendor: 'r: no 1', p7: undefined, p4: 'r: no 4' });
+    expect(reasons((await v1({ vendors: 'no vendors', purposes: { 1: 'no 1' } })).payload)).toMatchObject({ vendor: 'r: no vendors' });
+    // userData alone skips nothing: it's for precise data and forwarding.
+    expect(reasons((await v1({ userData: 'no data' })).payload)).toMatchObject({ vendor: undefined, p7: undefined, p4: undefined });
+  });
+
+  it('gives modules the restrictions in their consent context, with the module\'s name before each reason', async () => {
+    expect((await v1({ userData: 'no data', purposes: { 7: 'no 7' } })).payload.ortb2).toMatchObject({
+      restricted: { userData: 'r: no data', purposes: { 7: 'r: no 7' } }
+    });
+    expect(((await (await h(get('/_sid/v1'))).json()) as PayloadV1).ortb2).toMatchObject({ restricted: null });
+  });
+
+  it('keeps the first module\'s reason for each use, in SID_MODULES order', async () => {
+    const both = handler({ SID_MODULES: 'b,a,plain' }, { modules: [restricting('a'), restricting('b'), plain] });
+    const a = encodeURIComponent(JSON.stringify({ userData: 'a data', purposes: { 1: 'a 1', 2: 'a 2' } }));
+    const b = encodeURIComponent(JSON.stringify({ vendors: 'b vendors', purposes: { 2: 'b 2' } }));
+    const payload = await (await both(get(`/_sid/v1?a=${a}&b=${b}`))).json() as PayloadV1;
+    expect(payload.ortb2).toMatchObject({ restricted: { userData: 'a: a data', vendors: 'b: b vendors', purposes: { 1: 'a: a 1', 2: 'b: b 2' } } });
+  });
+
+  it('restricts userData and vendors when a hook throws or returns something else, without the error; a bad reason is an error', async () => {
+    const thrower = defineModule({ name: 't', restrict: () => { throw new Error('secret request data'); }, run: () => undefined });
+    const thrown = await (await handler({ SID_MODULES: 't,plain' }, { modules: [thrower, plain] })(get('/_sid/v1'))).json() as PayloadV1;
+    expect(thrown.ortb2).toMatchObject({ restricted: { userData: 't: error', vendors: 't: error' } });
+    for (const bad of [null, 7, 'x', { purposes: 7 }]) {
+      expect((await v1(bad)).payload.ortb2).toMatchObject({ restricted: { userData: 'r: error', vendors: 'r: error' } });
+    }
+    expect((await v1({ userData: 'line\nbreak', purposes: { 7: 3, x: 'ignored' } })).payload.ortb2).toMatchObject({ restricted: { userData: 'r: error', purposes: { 7: 'r: error' } } });
+    expect((await v1({})).payload.ortb2).toMatchObject({ restricted: { purposes: {} } });
+  });
+
+  it('runs on /sync and on opt-out, and only for modules in SID_MODULES', async () => {
+    const seen: string[] = [];
+    const reader = defineModule({ name: 'reader', routes: ['v1', 'sync'], run: ({ consent }) => { seen.push(consent.restricted?.userData ?? 'none'); return undefined; } });
+    const on = handler({ SID_MODULES: 'r,reader', SID_SYNC_MODULES: 'reader' }, { modules: [restricting('r', seen), reader] });
+    const r = encodeURIComponent(JSON.stringify({ userData: 'no data' }));
+    await on(get(`/_sid/sync?r=${r}`));
+    await on(get(`/_sid/v1?r=${r}`, { Cookie: '_pubcid_optout=1' }));
+    expect(seen).toEqual(['/_sid/sync', 'r: no data', '/_sid/v1', 'r: no data']);
+    seen.length = 0;
+    await handler({ SID_MODULES: 'reader' }, { modules: [restricting('r', seen), reader] })(get(`/_sid/v1?r=${r}`));
+    expect(seen).toEqual(['none']);
+  });
+});
+
 describe('request limits', () => {
   /** A path and query of exactly `bytes` bytes on `route`. */
   const sized = (route: string, bytes: number): string => `${route}?x=${'a'.repeat(bytes - route.length - 3)}`;

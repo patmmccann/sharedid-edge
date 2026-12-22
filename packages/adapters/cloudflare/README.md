@@ -60,6 +60,7 @@ These sizes were measured on this version of the code by `npm run snippet:sizes 
 | `clickid` | 24,964 (24.4 KB): fits, 7,804 spare | 23,261 (22.7 KB): fits, 9,507 spare |
 | [`cmp`](../../modules/cmp/README.md) | 26,410 (25.8 KB): fits, 6,358 spare | 24,706 (24.1 KB): fits, 8,062 spare |
 | [`gpp`](../../modules/gpp/README.md) | 25,636 (25.0 KB): fits, 7,132 spare | 23,929 (23.4 KB): fits, 8,839 spare |
+| [`gcm`](../../modules/gcm/README.md) | 24,673 (24.1 KB): fits, 8,095 spare | 22,971 (22.4 KB): fits, 9,797 spare |
 | `reflect` | 26,656 (26.0 KB): fits, 6,112 spare | 24,951 (24.4 KB): fits, 7,817 spare |
 | `ua` (the default parser: isbot, the bot flag only) | 31,406 (30.7 KB): fits, 1,362 spare | 29,700 (29.0 KB): fits, 3,068 spare |
 | [`tag-gateway`](../../modules/tag-gateway/README.md) | 30,870 (30.1 KB): fits, 1,898 spare | 29,142 (28.5 KB): fits, 3,626 spare |
@@ -71,6 +72,8 @@ These sizes were measured on this version of the code by `npm run snippet:sizes 
 | `gpp,reflect` | 29,718 (29.0 KB): fits, 3,050 spare | 28,013 (27.4 KB): fits, 4,755 spare |
 | `cmp,gpp` | 28,828 (28.2 KB): fits, 3,940 spare | 27,122 (26.5 KB): fits, 5,646 spare |
 | `cmp,gpp,reflect` | 32,911 (32.1 KB): **over** by 143 | 31,206 (30.5 KB): fits, 1,562 spare |
+| `gcm,ua` | 33,565 (32.8 KB): **over** by 797 | 31,859 (31.1 KB): fits, 909 spare |
+| `gcm,tag-gateway` | 33,086 (32.3 KB): **over** by 318 | 31,358 (30.6 KB): fits, 1,410 spare |
 | `reflect,tag-gateway` | 34,953 (34.1 KB): **over** by 2,185 | 33,226 (32.4 KB): **over** by 458 |
 | `ip,geo,reflect,bot,clickid` | 35,599 (34.8 KB): **over** by 2,831 | 33,869 (33.1 KB): **over** by 1,101 |
 | `ip,geo,reflect,bot,ua,clickid` | 44,430 (43.4 KB): **over** by 11,662 | 42,705 (41.7 KB): **over** by 9,937 |
@@ -78,11 +81,11 @@ These sizes were measured on this version of the code by `npm run snippet:sizes 
 
 In short:
 
-- **Fit with the TCF decoder:** every single module except `ua` with Bowser, every pair above except `reflect,tag-gateway`, and `cmp,gpp`. `ua` and `tag-gateway` leave little room for anything else.
-- **Fit only with `--no-tcf`:** `cmp,gpp,reflect`, about 1.5 KB under the limit that way and just over it with the decoder (143 bytes over with the example's settings above, 122 with `SID_COOKIE_DOMAIN` `host-only` and no `domain` on the `reflect` cookie). Or drop `gpp` and rely on US Privacy, if your CMP sends it: `cmp,reflect` fits with the decoder.
+- **Fit with the TCF decoder:** every single module except `ua` with Bowser, every pair above except `reflect,tag-gateway`, `gcm,ua` and `gcm,tag-gateway`, and `cmp,gpp`. `ua` and `tag-gateway` leave little room for anything else.
+- **Fit only with `--no-tcf`:** `cmp,gpp,reflect`, about 1.5 KB under the limit that way and just over it with the decoder (143 bytes over with the example's settings above, 122 with `SID_COOKIE_DOMAIN` `host-only` and no `domain` on the `reflect` cookie). Or drop `gpp` and rely on US Privacy, if your CMP sends it: `cmp,reflect` fits with the decoder. `gcm,ua` and `gcm,tag-gateway` fit the same way, under 1.5 KB to spare.
 - **Don't fit either way:** `reflect,tag-gateway`, `ip,geo,reflect,bot,clickid` and anything larger, and `ua` with Bowser (Bowser alone is about 33 KB). Use the Worker, or drop modules.
 
-The Snippet ships its settings already validated. The build checks them as the Worker checks its variables (core's settings and each module's `SID_MODULE_CONFIG` entry, with the same error messages), and bundles the result rather than the code that checks it, so the Snippet doesn't carry the validators, their patterns or their error messages. It also leaves out code your settings can't reach: the per-site handling without `SID_HOSTS`, `reflect`'s per-cookie backups and `prefer` comparisons when no cookie uses them, and core's consent-provider code without a module that has one (`cmp`, `gpp`). So the sizes above depend a little on the settings, and the build prints yours. An invalid setting therefore fails the build, never a live request: the build is the only place a Snippet's settings are checked. `npm run test:snippet` (in CI) builds Snippets for the conformance cases' configurations and others, checks each answers exactly as the Worker with the same settings, and checks that invalid settings fail the build with the Worker's message.
+The Snippet ships its settings already validated. The build checks them as the Worker checks its variables (core's settings and each module's `SID_MODULE_CONFIG` entry, with the same error messages), and bundles the result rather than the code that checks it, so the Snippet doesn't carry the validators, their patterns or their error messages. It also leaves out code your settings can't reach: the per-site handling without `SID_HOSTS`, `reflect`'s per-cookie backups and `prefer` comparisons when no cookie uses them, core's consent-provider code without a module that has one (`cmp`, `gpp`, `gcm`), and core's consent-restriction code without `gcm`. So the sizes above depend a little on the settings, and the build prints yours. An invalid setting therefore fails the build, never a live request: the build is the only place a Snippet's settings are checked. `npm run test:snippet` (in CI) builds Snippets for the conformance cases' configurations and others, checks each answers exactly as the Worker with the same settings, and checks that invalid settings fail the build with the Worker's message.
 
 The User-Agent parser is part of the size: the `ua` module bundles only `isbot` by default, and Bowser (the Worker's [Bowser build](#build)) only when `SID_MODULE_CONFIG` sets `{"ua":{"parser":"bowser"}}`. The build prints which one it bundled, the size of each part, and when the result is over 32 KB, lists the modules by size and names a set that fits.
 

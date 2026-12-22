@@ -3,7 +3,9 @@
   "modules": [
     "consentManagementTcf",
     "consentManagementGpp",
+    "consentManagementGcm",
     "tcfControl",
+    "gcmControl",
     "storageControl",
     "userId",
     "sharedIdSystem",

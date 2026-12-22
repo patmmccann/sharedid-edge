@@ -18,8 +18,8 @@ const MODULE_CONFIG = {
   'tag-gateway': { tags: [{ id: 'G-12345', path: '/metrics' }] }
 };
 const COMBINATIONS = [
-  '', 'clickid', 'cmp', 'gpp', 'reflect', 'ua', 'tag-gateway',
-  'ip,clickid', 'ip,reflect', 'reflect,clickid', 'ip,geo,bot', 'cmp,reflect', 'gpp,reflect', 'cmp,gpp', 'cmp,gpp,reflect',
+  '', 'clickid', 'cmp', 'gpp', 'gcm', 'reflect', 'ua', 'tag-gateway',
+  'ip,clickid', 'ip,reflect', 'reflect,clickid', 'ip,geo,bot', 'cmp,reflect', 'gpp,reflect', 'cmp,gpp', 'cmp,gpp,reflect', 'gcm,ua', 'gcm,tag-gateway',
   'reflect,tag-gateway', 'ip,geo,reflect,bot,clickid', 'ip,geo,reflect,bot,ua,clickid', 'ua (Bowser)'
 ];
 

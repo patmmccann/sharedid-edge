@@ -1,0 +1,17 @@
+{
+  "$schema": "../case-file.schema.json",
+  "description": "The opt-in gcm module with the ec vendor module: Google Consent Mode's ad_storage denied (TCF Purpose 1's counterpart) withdraws ts-ec; ad_personalization denied (Purpose 4's) keeps it but returns no EID. Requests carry the client IP as both X-Forwarded-For and CF-Connecting-IP.",
+  "build": [
+    "vendor-modules"
+  ],
+  "config": {
+    "SID_MODULES": "gcm,ec",
+    "SID_MODULE_CONFIG": "{\"ec\":{\"domain\":\"example.com\"}}",
+    "SID_MODULE_SECRETS": "{\"ec\":{\"passphrase\":\"conformance-passphrase-0123456789abcdef\"}}",
+    "SID_TRUST_PROXY": "true"
+  },
+  "cases": [
+    {"name":"deletes ts-ec when Google Consent Mode denies ad_storage","request":{"path":"/_sid/v1?gcm_ad_storage=denied","headers":{"x-forwarded-for":"192.0.2.77","cf-connecting-ip":"192.0.2.77","cookie":"ts-ec=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.Ab12z9"}},"expect":{"status":200,"cookies":[{"name":"ts-ec","value":"","maxAge":0,"domain":".example.com","httpOnly":true}],"onlyListedCookies":true}},
+    {"name":"keeps ts-ec but returns no EID when Google Consent Mode denies ad_personalization","request":{"path":"/_sid/v1?gcm_ad_personalization=denied","headers":{"x-forwarded-for":"192.0.2.77","cf-connecting-ip":"192.0.2.77","cookie":"ts-ec=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.Ab12z9"}},"expect":{"status":200,"jsonIncludes":{"ext":{"modules":{"ec":{"status":"empty"}}}},"jsonAbsent":["ortb2.user"]}}
+  ]
+}

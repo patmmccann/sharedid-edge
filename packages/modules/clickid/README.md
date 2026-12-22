@@ -171,7 +171,7 @@ Deleting needs the module to run, so it checks Purposes 1 and 7 itself rather th
 
 **Vendor consent isn't checked.** The worker doesn't decode per-vendor consent yet, so the module doesn't check consent for Google (GVL ID 755), Meta, Microsoft or TikTok, only the publisher purposes above. If your CMP setup needs vendor consent before a click ID is kept, call `/_sid/v1` only after it's given, and keep `clickid` off `/_sid/sync` (`SID_SYNC_MODULES`, see [When it runs](#when-it-runs-_sidsync-and-_sidv1)).
 
-**Google Consent Mode** (`ad_storage`, `ad_user_data`) lives in the page and never reaches the worker. If you use Consent Mode, call `/_sid/v1` with `url` only once `ad_storage` is granted and keep `clickid` off `/_sid/sync`, or switch off `gclid`, `gbraid`, `wbraid` and `dclid`. [Prebid.js issue #16159](https://github.com/prebid/Prebid.js/issues/16159) proposes a Consent Mode v2 module for Prebid.js; until consent signals like that reach the worker, this is the page's job.
+**Google Consent Mode:** with the opt-in [`gcm` module](../gcm/README.md), `ad_storage` denied (Purpose 1's counterpart) denies the SharedID's storage, so nothing is stored and existing click IDs are deleted, and `ad_user_data` denied (Purpose 7's) does the same, wherever the visitor is. The worker sees Consent Mode only when the request carries it as `gcm_ad_storage` and `gcm_ad_user_data`: Prebid.js's sync does with `pixelConsent: true` and its `consentManagementGcm` module; add them yourself to a `/_sid/v1` call. Without the module or the parameters, a page that uses Consent Mode should call `/_sid/v1` with `url` only once `ad_storage` and `ad_user_data` are granted and keep `clickid` off `/_sid/sync`, or switch off `gclid`, `gbraid`, `wbraid` and `dclid`.
 
 ## Settings
 
