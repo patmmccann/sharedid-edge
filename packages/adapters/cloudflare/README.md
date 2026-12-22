@@ -123,7 +123,7 @@ The common US Privacy strings, and what each means here (from core's `consent.ts
 | --- | --- | --- |
 | `1---` | The US Privacy framework doesn't apply to this visitor | Nothing changes |
 | `1YNY` | Notice given, not opted out of sale, covered by the IAB's Limited Service Provider Agreement | Nothing changes |
-| `1YYY` | Notice given, opted out of sale, covered by the Limited Service Provider Agreement | The SharedID is still set and kept, and `reflect` still runs. `ip` returns no address, `geo` leaves out `city`, `zip`, `lat` and `lon`, `ua` sends only low-entropy fields, `clickid` stores no click ID and deletes those it finds, and `tag-gateway` forwards without the client IP or location headers. On the Worker, the `encrypted-ip` module and the `id5` and `intentiq` vendor modules send nothing, and `ec` returns no ID and deletes its cookie |
+| `1YYY` | Notice given, opted out of sale, covered by the Limited Service Provider Agreement | The SharedID is still set and kept, and `reflect` still runs. `ip` returns no address, `geo` leaves out `city`, `zip`, `lat` and `lon`, `ua` sends only low-entropy fields, `clickid` stores no click ID and deletes those it finds, and `tag-gateway` forwards without the client IP or precise location headers (country and region are still sent). On the Worker, the `encrypted-ip` module and the `id5` and `intentiq` vendor modules send nothing, and `ec` returns no ID and deletes its cookie |
 
 ### The 5 ms CPU limit
 
