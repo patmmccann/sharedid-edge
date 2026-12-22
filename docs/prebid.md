@@ -51,17 +51,37 @@ It's harmless with a fixed `SID_COOKIE_DOMAIN`, which wins over `cookie_domain`.
 
 **Fixed in Prebid.js: the first visit's cookie was rewritten by script.** The fix, [prebid/Prebid.js#16136](https://github.com/prebid/Prebid.js/pull/16136), is in Prebid.js 11.49.0. In 11.48.0 and earlier, on a first visit, `sharedIdSystem` mints an ID, calls `pixelUrl`, and when the pixel loads it stores the ID again with `document.cookie`, straight after the worker's `Set-Cookie`. That makes the cookie script-set again, so Safari's 7-day cap applies to it until the next sync re-sets it from the server (with `extend: true`, the next visit after `SID_SYNC_CACHE_SECONDS`). The `HttpOnly` recovery copy (`_pubcid_sv`) isn't affected, so if Safari clears the cookie in the meantime, the next sync restores the original ID. The same rewrite also puts back a cookie the worker deleted for GPC, COPPA or denied consent, until the next sync deletes it again. On those versions, no configuration avoids the rewrite.
 
+## Calling the worker yourself: check the opt-out first
+
+After a visitor opts out, nothing on the page should call the worker. Prebid.js's SharedID module already doesn't: it reads `_pubcid_optout` from the cookie **or** local storage, and then mints no ID, calls no `pixelUrl`, and sends no `pubcid.org` EID. Any script of yours that calls `/_sid/v1` (or `/_sid/sync`) must check the same, and skip the call:
+
+```js
+// Prebid.js's SharedID opt-out, in a cookie or local storage. After it, don't call the worker.
+function sidOptedOut() {
+  if (document.cookie.split(';').some(c => c.trim().startsWith('_pubcid_optout='))) return true;
+  try {
+    return localStorage.getItem('_pubcid_optout') !== null;
+  } catch (e) {
+    return false;
+  }
+}
+```
+
+The snippets below and in [server-side GTM](sgtm.md#option-a-add-the-sharedid-to-ga4-events-on-the-page) use it. An opt-out set only in local storage never reaches the worker, so the page is the only place it can be honoured. The one call to make after an opt-out is the opt-out itself: your privacy page's link to `/_sid/optout`. See [Consent and opt-out](consent.md).
+
 ## Module output: `/_sid/v1`
 
 The SharedID itself needs nothing more. Modules that return data (see [Modules](modules.md)) put it in the `/_sid/v1` payload, as an OpenRTB `ortb2` fragment (the whole payload is in [Responses](responses.md#get-_sidv1-the-id-and-the-modules-output)). On the page, merge it into Prebid.js's first-party data before the auction:
 
 ```js
-fetch('/_sid/v1', { credentials: 'include' })
-  .then(response => response.json())
-  .then(payload => {
-    if (payload.ortb2) pbjs.que.push(() => pbjs.mergeConfig({ ortb2: payload.ortb2 }));
-  })
-  .catch(() => {});
+if (!sidOptedOut()) {   // see "Calling the worker yourself" above
+  fetch('/_sid/v1', { credentials: 'include' })
+    .then(response => response.json())
+    .then(payload => {
+      if (payload.ortb2) pbjs.que.push(() => pbjs.mergeConfig({ ortb2: payload.ortb2 }));
+    })
+    .catch(() => {});
+}
 ```
 
 To read `/_sid/v1` from a page on another origin, list that origin in `SID_ALLOWED_ORIGINS` (see [Responses](responses.md#get-_sidv1-the-id-and-the-modules-output)).
@@ -71,16 +91,18 @@ To read `/_sid/v1` from a page on another origin, list that origin in `SID_ALLOW
 Vendor modules that fetch an ID server-to-server, [`id5`](../packages/vendor-modules/id5/README.md) and [`intentiq`](../packages/vendor-modules/intentiq/README.md), put it in the payload's `eids`, in OpenRTB's `user.ext.eids` shape, next to the SharedID's own `pubcid.org` EID. Prebid.js's SharedID module already sends `pubcid.org`; pass the others to Prebid.js as first-party data, so every bidder gets them in `user.ext.eids`:
 
 ```js
-fetch('/_sid/v1', { credentials: 'include' })
-  .then(response => response.json())
-  .then(payload => {
-    const eids = (payload.eids || []).filter(eid => eid.source !== 'pubcid.org');
-    pbjs.que.push(() => {
-      if (payload.ortb2) pbjs.mergeConfig({ ortb2: payload.ortb2 });
-      if (eids.length > 0) pbjs.mergeConfig({ ortb2: { user: { ext: { eids } } } });
-    });
-  })
-  .catch(() => {});
+if (!sidOptedOut()) {   // see "Calling the worker yourself" above
+  fetch('/_sid/v1', { credentials: 'include' })
+    .then(response => response.json())
+    .then(payload => {
+      const eids = (payload.eids || []).filter(eid => eid.source !== 'pubcid.org');
+      pbjs.que.push(() => {
+        if (payload.ortb2) pbjs.mergeConfig({ ortb2: payload.ortb2 });
+        if (eids.length > 0) pbjs.mergeConfig({ ortb2: { user: { ext: { eids } } } });
+      });
+    })
+    .catch(() => {});
+}
 ```
 
 Make the call before the auction starts (or delay the auction for it, as with any other first-party data), and keep the vendor's own Prebid.js User ID submodule off for the same vendor, or bidders may get its IDs twice. The worker caches each vendor's answer in the visitor's own `HttpOnly` cookie, so most page views answer without a call to the vendor.
@@ -92,7 +114,8 @@ The opt-in [`encrypted-ip` module](../packages/modules/encrypted-ip/README.md) r
 **Google Publisher Tag** takes `eip.google.value` as its [publisher-provided IP address](https://developers.google.com/publisher-tag/guides/unmasked-ip/publisher-provided#encrypt_ip_address) (encrypted to [Google's key](https://www.gstatic.com/real-ip/ip_enc_key.json)). Call `googletag.setConfig({ ipAddress })` before `enableServices`, `display` or `refresh`: it only affects later ad requests. With Prebid.js and GPT on the same page, one `/_sid/v1` request serves both: start it early, apply its `ortb2` to Prebid.js and its `eip.google` to GPT, and hold the first ad request until it answers or a short timeout passes:
 
 ```js
-const sid = Promise.race([
+// After an opt-out, no call: see "Calling the worker yourself" above.
+const sid = sidOptedOut() ? Promise.resolve({}) : Promise.race([
   fetch('/_sid/v1', { credentials: 'include' }).then(response => response.json()),
   new Promise(resolve => setTimeout(resolve, 300, {}))
 ]).catch(() => ({}));
