@@ -505,7 +505,14 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
   // After a withdrawal (the revocation marker), values saved before it are never restored: the keeper and the backups
   // are rewritten with the browser's present values, or deleted.
   const saved = restoring && storage.revoked !== true ? savedValues(header, restorable, keeper) : new Map<string, string>();
-  const cookies: ModuleCookie[] = [];
+  // The copies the browser sent are deleted first, ahead of any rewrite: with a `domain` of `auto` (or none, under
+  // SID_COOKIE_DOMAIN=auto), core deletes them on every domain they could be on, so none set on another domain outlives
+  // the marker.
+  const cookies: ModuleCookie[] = storage.revoked === true ? savedCopies(config).filter(c => rawCookieValue(header, c.name) !== undefined) : [];
+  // A deletion of the keeper or a backup, unless it's among those.
+  const drop = (deletion: ModuleCookie): void => {
+    if (!cookies.some(c => c.name === deletion.name && c.maxAgeSeconds === 0)) cookies.push(deletion);
+  };
   const save: [string, string][] = [];
   const nowSeconds = Math.floor(Date.now() / 1000);
   for (const cookie of configured) {
@@ -540,10 +547,10 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
         cookies.push(backupCookie(cookie, keeper, value, keeper.maxAgeDays * 86_400));
         cookies.push(...hostOnlyDuplicate(header, backupName(cookie, keeper), true, effectiveDomain(backupDomainSetting(cookie, keeper), cookieDomain, autoCookieDomain), false));
       } else if (sentBackups.includes(cookie)) {
-        cookies.push(backupCookie(cookie, keeper, '', 0));
+        drop(backupCookie(cookie, keeper, '', 0));
       }
     }
-    if (kept !== undefined) cookies.push(keeperCookie(keeper, '', 0));
+    if (kept !== undefined) drop(keeperCookie(keeper, '', 0));
     return cookies.length === 0 ? undefined : { cookies };
   }
   // Rewritten on every call, so its expiry is refreshed with the cookies it keeps. With nothing to keep, a keeper the
@@ -553,7 +560,7 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
     cookies.push(keeperCookie(keeper, encoded, keeper.maxAgeDays * 86_400));
     cookies.push(...hostOnlyDuplicate(header, keeper.cookie, true, effectiveDomain(keeper.domain, cookieDomain, autoCookieDomain), false));
   }
-  else if (kept !== undefined) cookies.push(keeperCookie(keeper, '', 0));
+  else if (kept !== undefined) drop(keeperCookie(keeper, '', 0));
   // A per-cookie backup goes once its value is in the keeper. One whose value didn't fit (the keeper's 4096 bytes are
   // shared) is kept, and refreshed, so switching modes loses nothing; one with nothing to keep is deleted.
   const inKeeper = decodeKeeper(encoded === '' ? undefined : encoded);
@@ -561,7 +568,7 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
   for (const cookie of sentBackups) {
     const value = cookie.restore ? values.get(cookie.name) : undefined;
     if (value !== undefined && !inKeeper.has(cookie.name)) cookies.push(backupCookie(cookie, keeper, value, keeper.maxAgeDays * 86_400));
-    else cookies.push(backupCookie(cookie, keeper, '', 0));
+    else drop(backupCookie(cookie, keeper, '', 0));
   }
   return cookies.length === 0 ? undefined : { cookies };
 }

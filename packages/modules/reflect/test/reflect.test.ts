@@ -820,7 +820,7 @@ describe('the revocation marker (_pubcid_rv)', () => {
   it('restores nothing saved before it, whatever prefer says, and keeps only the present values', async () => {
     const saved = keeper({ _ga: ga, uid1: 'old' });
     expect(await call(`_sid_keep=${saved}; _pubcid_rv=1`)).toEqual(['_sid_keep=']);
-    expect(await call(`uid1=new; _sid_keep=${saved}; _pubcid_rv=1`)).toEqual(['uid1=new', `_sid_keep=${keeper({ uid1: 'new' })}`]);
+    expect(await call(`uid1=new; _sid_keep=${saved}; _pubcid_rv=1`)).toEqual(['_sid_keep=', 'uid1=new', `_sid_keep=${keeper({ uid1: 'new' })}`]);
   });
 
   it('restores as usual without it', async () => {
@@ -839,8 +839,40 @@ describe('the revocation marker (_pubcid_rv)', () => {
     expect(v1.headers.getSetCookie().filter(c => c.startsWith('uid1='))).toEqual([]);
   });
 
+  it('deletes copies on every domain they could be on with auto, so one on another domain restores nothing later', async () => {
+    // SID_COOKIE_DOMAIN=auto and a call without cookie_domain: the keeper is rewritten host-only, while an older one sits
+    // on the parent domain. A minimal cookie jar, keyed by name and Domain, older cookies first as browsers send them.
+    const env = { SID_MODULES: 'reflect', SID_COOKIE_DOMAIN: 'auto', SID_MODULE_CONFIG: JSON.stringify({ reflect: { cookies: [{ ...UID, domain: 'auto' }] } }) };
+    const handler = createHandler({ config: resolveConfig(env), modules: [reflectModule] });
+    const jar = new Map([['_sid_keep|example.com', `_sid_keep=${keeper({ uid1: 'old' })}`], ['uid1|', 'uid1=new'], ['_pubcid_rv|', '_pubcid_rv=1']]);
+    const visit = async (): Promise<string[]> => {
+      const response = await handler(new Request('https://www.example.com/_sid/v1', { headers: { Cookie: [...jar.values()].join('; ') } }));
+      const lines = response.headers.getSetCookie();
+      for (const line of lines) {
+        const pair = line.split(';')[0] ?? '';
+        const key = `${pair.split('=')[0] ?? ''}|${/; Domain=([^;]+)/.exec(line)?.[1] ?? ''}`;
+        if (line.includes('Max-Age=0')) jar.delete(key);
+        else jar.set(key, pair);
+      }
+      return lines.filter(c => c.startsWith('uid1=')).map(c => c.split(';')[0] ?? '');
+    };
+    expect(await visit()).toEqual(['uid1=new']);
+    expect([...jar.keys()].filter(k => k.startsWith('_sid_keep'))).toEqual(['_sid_keep|']);
+    expect(await visit()).toEqual(['uid1=new']);
+  });
+
+  it('deletes per-cookie backups on every domain they could be on with auto', async () => {
+    const env = { SID_MODULES: 'reflect', SID_COOKIE_DOMAIN: 'auto', SID_MODULE_CONFIG: JSON.stringify({ reflect: { cookies: [{ ...UID, domain: 'auto' }], keeper: { mode: 'per-cookie' } } }) };
+    const response = await createHandler({ config: resolveConfig(env), modules: [reflectModule] })(new Request('https://www.example.com/_sid/v1', { headers: { Cookie: 'uid1=new; uid1_backup=old; _pubcid_rv=1' } }));
+    const backups = response.headers.getSetCookie().filter(c => c.startsWith('uid1_backup='));
+    // Deleted host-only and on each domain above the host first, then set host-only with the present value.
+    expect(backups.map(c => `${c.split(';')[0] ?? ''} ${/; Domain=([^;]+)/.exec(c)?.[1] ?? 'host-only'}`)).toEqual([
+      'uid1_backup= host-only', 'uid1_backup= www.example.com', 'uid1_backup= example.com', 'uid1_backup=new host-only'
+    ]);
+  });
+
   it('deletes per-cookie backups saved before it', async () => {
-    expect(await call(`_ga_backup=${ga}; uid1=new; uid1_backup=old; _pubcid_rv=1`, { mode: 'per-cookie' })).toEqual(['uid1=new', '_ga_backup=', 'uid1_backup=new']);
+    expect(await call(`_ga_backup=${ga}; uid1=new; uid1_backup=old; _pubcid_rv=1`, { mode: 'per-cookie' })).toEqual(['_ga_backup=', 'uid1_backup=', 'uid1=new', 'uid1_backup=new']);
   });
 });
 
