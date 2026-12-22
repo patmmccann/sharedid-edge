@@ -2,6 +2,8 @@
 
 **Opt-out.** If the `_pubcid_optout` cookie is present, the worker sets no ID and expires any it finds; Prebid.js checks the same cookie. Link your privacy page to `https://www.example.com/_sid/optout` to opt a browser out, and `/_sid/optin` to undo it.
 
+**After an opt-out, nothing calls the worker.** An opt-out means no further contact, not a contact to delete. Prebid.js reads `_pubcid_optout` from the cookie or local storage, and after it makes no `pixelUrl` call. Scripts of your own that call `/_sid/v1` must check the same first ([snippet](prebid.md#calling-the-worker-yourself-check-the-opt-out-first)): an opt-out kept only in local storage never reaches the worker, so only the page can honour it. Server-side callers, such as a server-side GTM template, can't read local storage and see only the cookie. When the worker does receive the opt-out cookie, it still deletes the ID cookies and sets none.
+
 **Global Privacy Control, COPPA and a US Privacy opt-out of sale.** A request with `Sec-GPC: 1`, with `coppa=1` (a site or page directed at children, as in OpenRTB `regs.coppa`), or with a `us_privacy` string that opts out of sale (below), gets no ID, and any ID cookies it carries are deleted. Prebid.js doesn't call `pixelUrl` for COPPA requests, so for sync requests this only matters for other callers. Pages that fetch `/_sid/v1` themselves should add `coppa=1` when it applies.
 
 **TCF.** Whenever a request carries a TCF TC string, the worker checks it before setting the cookie:

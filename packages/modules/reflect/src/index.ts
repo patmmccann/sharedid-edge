@@ -101,6 +101,8 @@ interface SnippetFlags {
   readonly __SID_UNUSED_REFLECT_OLDER__?: boolean;
   /** No `keeper.mode` is `per-cookie`. */
   readonly __SID_UNUSED_REFLECT_PER_COOKIE__?: boolean;
+  /** No cookie is one of `OPT_OUT_MARKER_COOKIES`. */
+  readonly __SID_UNUSED_REFLECT_MARKERS__?: boolean;
 }
 
 const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
@@ -299,6 +301,62 @@ export function cookieTimestamp(format: TimestampFormat, value: string, nowSecon
   return seconds > nowSeconds + MAX_TIMESTAMP_SKEW_SECONDS ? undefined : seconds;
 }
 
+/**
+ * The value parsed as a JSON object, percent-decoded first when it starts with an encoded `{` (as `encodeURIComponent`
+ * writes it); undefined for anything else, or a value over 4096 characters. Never throws.
+ */
+function jsonObject(value: string): Readonly<Record<string, unknown>> | undefined {
+  if (value.length > MAX_KEEPER_COOKIE_BYTES) return undefined;
+  let text = value;
+  if (/^%7b/i.test(text)) {
+    try {
+      text = decodeURIComponent(text);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!text.startsWith('{')) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether an ID5 answer is ID5's opt-out: `universal_uid` `"0"`, or `privacy.id5_consent: false`. */
+function id5OptOut(answer: unknown): boolean {
+  if (!isRecord(answer)) return false;
+  const privacy = answer['privacy'];
+  return answer['universal_uid'] === '0' || (isRecord(privacy) && privacy['id5_consent'] === false);
+}
+
+/** The cookie names whose values are checked for their owner's opt-out marker (`isOptOutMarker`). */
+export const OPT_OUT_MARKER_COOKIES: readonly string[] = /* @__PURE__ */ Object.freeze(['id5id', '__uid_2']);
+
+/**
+ * Whether `value` is the opt-out marker of the cookie `name`, which can hold its owner's opt-out instead of an ID:
+ * - `id5id` (Prebid.js's ID5 module with cookie storage): `0`, or an ID5 answer that is ID5's opt-out, as JSON, maybe
+ *   percent-encoded, maybe with each partner's answer under `pbjs` (any partner's opt-out counts);
+ * - `__uid_2` (the UID2 SDK's cookie): JSON, maybe percent-encoded, with `status` `"optout"`.
+ *
+ * Only reads the value; never changes it, and never throws.
+ */
+export function isOptOutMarker(name: string, value: string): boolean {
+  switch (name) {
+    case 'id5id': {
+      if (value === '0') return true;
+      const answer = jsonObject(value);
+      const pbjs = answer?.['pbjs'];
+      return id5OptOut(answer) || (isRecord(pbjs) && Object.values(pbjs).some(id5OptOut));
+    }
+    case '__uid_2':
+      return jsonObject(value)?.['status'] === 'optout';
+    default:
+      return false;
+  }
+}
+
 /** Whether the keeper's saved value wins over the value the browser sent, under the cookie's `prefer`. */
 function backupWins(cookie: ReflectedCookie, value: string, stored: string, nowSeconds: number): boolean {
   if ((globalThis as SnippetFlags).__SID_PREVALIDATED__ === true && (globalThis as SnippetFlags).__SID_UNUSED_REFLECT_PREFER__ === true) return false;
@@ -449,8 +507,13 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
   const save: [string, string][] = [];
   const nowSeconds = Math.floor(Date.now() / 1000);
   for (const cookie of configured) {
+    // A copy holding its owner's opt-out marker: nothing is reflected or restored, so neither the marker nor an ID next
+    // to it is made durable, and the saved value is dropped.
+    if (!((globalThis as SnippetFlags).__SID_PREVALIDATED__ === true && (globalThis as SnippetFlags).__SID_UNUSED_REFLECT_MARKERS__ === true) && rawCookieValues(header, cookie.name).some(v => isOptOutMarker(cookie.name, v))) continue;
     const value = rawCookieValue(header, cookie.name);
-    const stored = cookie.restore ? saved.get(cookie.name) : undefined;
+    const savedValue = cookie.restore ? saved.get(cookie.name) : undefined;
+    // A saved marker is never restored either.
+    const stored = !((globalThis as SnippetFlags).__SID_PREVALIDATED__ === true && (globalThis as SnippetFlags).__SID_UNUSED_REFLECT_MARKERS__ === true) && savedValue !== undefined && isOptOutMarker(cookie.name, savedValue) ? undefined : savedValue;
     if (stored !== undefined && (value === undefined || backupWins(cookie, value, stored, nowSeconds))) {
       // Missing (Safari deleted or expired it), or present but `prefer` picks the backup (the page re-minted it):
       // restored from the keeper byte for byte, and kept there.

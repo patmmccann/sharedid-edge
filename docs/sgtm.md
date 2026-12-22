@@ -257,10 +257,20 @@ Call `/_sid/v1` before configuring the Google tag, and set what it returns as ev
   function gtag() { dataLayer.push(arguments); }
   gtag('js', new Date());
 
-  Promise.race([
+  // Prebid.js's SharedID opt-out, in a cookie or local storage. After it, don't call the worker.
+  function sidOptedOut() {
+    if (document.cookie.split(';').some(c => c.trim().startsWith('_pubcid_optout='))) return true;
+    try {
+      return localStorage.getItem('_pubcid_optout') !== null;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  (sidOptedOut() ? Promise.resolve(undefined) : Promise.race([
     fetch('/_sid/v1', { credentials: 'include' }).then(response => response.json()),
     new Promise(resolve => setTimeout(resolve, 500))
-  ]).catch(() => undefined).then(payload => {
+  ])).catch(() => undefined).then(payload => {
     const sharedid = payload?.sharedid;                       // absent without consent, after opt-out, with GPC, COPPA or a USP opt-out
     const country = payload?.ortb2?.device?.geo?.country;     // with SID_MODULES=geo: ISO 3166-1 alpha-3, such as "USA"
     if (sharedid !== undefined) gtag('set', { pubcid: sharedid });
@@ -277,6 +287,7 @@ With Google Tag Manager on the page instead, push the values to the data layer b
 - **Event parameters or user properties:** Google Analytics takes event parameter values up to 100 characters, and user property values up to **36** ([collection limits](https://support.google.com/analytics/answer/9267744)). Minted SharedIDs are UUIDs, exactly 36 characters, but SharedID Edge adopts any valid ID up to 128 characters, so an older, longer ID would be dropped as a user property. Event parameters are the safer choice; user property names can't start with `google_`, `ga_` or `firebase_`.
 - **In sGTM:** an **Event Data** variable with the key `pubcid` (or `edge_country`). Check the key in Preview's **Event Data** tab; Google doesn't document where the GA4 client puts user properties in the event data, so look there for those too.
 - **They also reach Google Analytics** through the GA4 tag in your server container. If they're only for other tags, remove them from the GA4 tag with an **Exclude parameters** [transformation](https://developers.google.com/tag-platform/tag-manager/server-side/transformations). To report on them in Google Analytics instead, register them as custom dimensions.
+- **Opt-out:** after an opt-out (`_pubcid_optout` in a cookie or in local storage, as Prebid.js reads it), the snippet doesn't call `/_sid/v1` at all, and sets no SharedID. See [Calling the worker yourself](prebid.md#calling-the-worker-yourself-check-the-opt-out-first).
 - **Consent:** `/_sid/v1` leaves `sharedid` out whenever SharedID Edge may not store it, so the snippet sends nothing then. Add the consent parameters you have to the call (`gdpr`, `gdpr_consent`, `us_privacy`, `coppa=1`; see [Consent and opt-out](consent.md)).
 
 ### Option B: sGTM reads the cookie
@@ -287,7 +298,7 @@ sGTM sees the cookies the browser sends to it. `_pubcid` reaches it when:
 - sGTM runs on a subdomain (`metrics.example.com`): when `SID_COOKIE_DOMAIN` is your registrable domain (`example.com`), the normal setting. Not with `SID_COOKIE_DOMAIN=host-only`;
 - sGTM runs on the provider's domain (`*.run.app`): never.
 
-The [SharedID variable template](../templates/sgtm/README.md) (`templates/sgtm/sharedid-variable.tpl`) reads it with sGTM's `getCookieValues`, choosing between `_pubcid` and its `HttpOnly` recovery copy as SharedID Edge does, and returns `undefined` after opt-out or with Global Privacy Control. Its README has the import steps, the permissions it asks for, and an example tag. On a visitor's first page view, the GA4 events may reach sGTM before Prebid.js or SharedID Edge has set the cookie; from the next request on, it's there.
+The [SharedID variable template](../templates/sgtm/README.md) (`templates/sgtm/sharedid-variable.tpl`) reads it with sGTM's `getCookieValues`, choosing between `_pubcid` and its `HttpOnly` recovery copy as SharedID Edge does, and returns `undefined` after opt-out or with Global Privacy Control. It never calls SharedID Edge. Being server-side, it sees the opt-out only as the `_pubcid_optout` cookie: an opt-out kept only in the browser's local storage can't reach it, so on such a browser it may still return a `_pubcid` left from before. Use Option A where that matters. Its README has the import steps, the permissions it asks for, and an example tag. On a visitor's first page view, the GA4 events may reach sGTM before Prebid.js or SharedID Edge has set the cookie; from the next request on, it's there.
 
 ## Google's cookies: the keeper or sGTM, not both
 

@@ -25,6 +25,7 @@ The module never changes, returns or logs the values. It only sets cookies, and 
 - [Which value wins: `prefer`](#which-value-wins-prefer)
 - [Response](#response)
 - [Consent and opt-out](#consent-and-opt-out)
+- [Vendor opt-out markers](#vendor-opt-out-markers)
 - [Settings](#settings)
 - [When it runs: `/_sid/sync` and `/_sid/v1`](#when-it-runs-_sidsync-and-_sidv1)
 - [Using it in code](#using-it-in-code)
@@ -83,6 +84,7 @@ On each `/_sid/sync` or `/_sid/v1` request, for each configured cookie, in the o
 | The request carries the cookie otherwise, and the worker may store the SharedID | set again: same value, new `Max-Age` and `Expires`; with `restore`, its value is saved in the keeper |
 | The request doesn't carry it, it has `restore`, and the keeper has a value for it | **restored**: set with the saved value and the configured attributes |
 | The request doesn't carry it otherwise, or its value is empty | none |
+| Any copy of it holds its owner's [opt-out marker](#vendor-opt-out-markers) (`id5id`, `__uid_2`) | none, whatever `prefer` says: neither the marker nor an ID next to it is set again or restored, and with `restore`, its saved value is dropped |
 | Its value is quoted (`"…"`), longer than 1024 characters, or has characters a cookie value can't have (spaces, commas, `;`, `\`, non-ASCII) | none: it can't be set again unchanged, so it's left alone (and with `restore`, its saved value is dropped) |
 | The worker may not store the SharedID (opt-out, GPC, COPPA, a US Privacy opt-out of sale, consent) | none, and nothing is deleted; the keeper, if the browser has one, is deleted |
 
@@ -687,6 +689,17 @@ The response's `X-SharedID-Status: denied: <reason>` header shows which.
 **The keeper is deleted on `/_sid/sync` and `/_sid/v1` when consent is missing,** if the browser has one. It's the worker's own store of identifiers, so it follows the rule that denied consent deletes the worker's ID cookies, as it does for `_pubcid` and `_pubcid_sv`. Nothing is restored afterwards, even when consent comes back, until the cookies are saved again.
 
 **On `/_sid/optout`,** a configured cookie is deleted only if you set `"deleteOnOptOut": true` for it. It's deleted with the configured `Domain` and `HttpOnly`, and only if the browser sent it. The keeper is always deleted (if the browser sent it). This works whether or not `reflect` is in `SID_MODULES`, as long as its settings are still in `SID_MODULE_CONFIG`. Leave `deleteOnOptOut` `false` (the default) unless you're sure the cookie's owner expects it: deleting a cookie that holds an opt-out marker would undo that opt-out.
+
+## Vendor opt-out markers
+
+Some vendors write their opt-out into the same cookie that otherwise holds their ID. Reflecting or restoring that cookie would make the opt-out durable, or put an old ID back over it. So for these cookie names the module reads the value, and when any copy the browser sends is the vendor's opt-out, it sets nothing for that cookie: no reflection, no restore, whatever `prefer` says, and with `restore` the saved value is dropped from the keeper (a per-cookie backup is deleted). The cookie itself isn't deleted; it's the vendor's, and it expires on the vendor's schedule.
+
+| Cookie | Written by | Opt-out marker |
+| --- | --- | --- |
+| `id5id` | Prebid.js's ID5 module, with cookie storage | `0`, or ID5's answer (JSON, percent-encoded or not, maybe per partner under `pbjs`) with `universal_uid` `"0"` or `privacy.id5_consent: false` |
+| `__uid_2` | The UID2 SDK | JSON, percent-encoded or not, with `status` `"optout"` |
+
+The names must match exactly. Values of other cookies are never read.
 
 ## Settings
 
