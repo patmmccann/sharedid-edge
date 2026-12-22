@@ -56,30 +56,30 @@ These sizes were measured on this version of the code by `npm run snippet:sizes 
 
 | `SID_MODULES` | With the TCF decoder (the default), bytes | `--no-tcf`, bytes |
 | --- | --- | --- |
-| none (SharedID only) | 22,581 (22.1 KB): fits, 10,187 spare | 20,878 (20.4 KB): fits, 11,890 spare |
-| `clickid` | 24,964 (24.4 KB): fits, 7,804 spare | 23,261 (22.7 KB): fits, 9,507 spare |
-| [`cmp`](../../modules/cmp/README.md) | 26,410 (25.8 KB): fits, 6,358 spare | 24,706 (24.1 KB): fits, 8,062 spare |
-| [`gpp`](../../modules/gpp/README.md) | 25,636 (25.0 KB): fits, 7,132 spare | 23,929 (23.4 KB): fits, 8,839 spare |
-| `reflect` | 26,656 (26.0 KB): fits, 6,112 spare | 24,951 (24.4 KB): fits, 7,817 spare |
-| `ua` (the default parser: isbot, the bot flag only) | 31,406 (30.7 KB): fits, 1,362 spare | 29,700 (29.0 KB): fits, 3,068 spare |
-| [`tag-gateway`](../../modules/tag-gateway/README.md) | 30,870 (30.1 KB): fits, 1,898 spare | 29,142 (28.5 KB): fits, 3,626 spare |
-| `ip,clickid` | 26,830 (26.2 KB): fits, 5,938 spare | 25,104 (24.5 KB): fits, 7,664 spare |
-| `ip,reflect` | 28,523 (27.9 KB): fits, 4,245 spare | 26,795 (26.2 KB): fits, 5,973 spare |
-| `reflect,clickid` | 29,042 (28.4 KB): fits, 3,726 spare | 27,337 (26.7 KB): fits, 5,431 spare |
-| `ip,geo,bot` | 29,129 (28.4 KB): fits, 3,639 spare | 27,403 (26.8 KB): fits, 5,365 spare |
-| `cmp,reflect` | 30,492 (29.8 KB): fits, 2,276 spare | 28,785 (28.1 KB): fits, 3,983 spare |
-| `gpp,reflect` | 29,718 (29.0 KB): fits, 3,050 spare | 28,013 (27.4 KB): fits, 4,755 spare |
-| `cmp,gpp` | 28,828 (28.2 KB): fits, 3,940 spare | 27,122 (26.5 KB): fits, 5,646 spare |
-| `cmp,gpp,reflect` | 32,911 (32.1 KB): **over** by 143 | 31,206 (30.5 KB): fits, 1,562 spare |
-| `reflect,tag-gateway` | 34,953 (34.1 KB): **over** by 2,185 | 33,226 (32.4 KB): **over** by 458 |
-| `ip,geo,reflect,bot,clickid` | 35,599 (34.8 KB): **over** by 2,831 | 33,869 (33.1 KB): **over** by 1,101 |
-| `ip,geo,reflect,bot,ua,clickid` | 44,430 (43.4 KB): **over** by 11,662 | 42,705 (41.7 KB): **over** by 9,937 |
-| `ua` with Bowser | 67,412 (65.8 KB): **over** by 34,644 | 65,706 (64.2 KB): **over** by 32,938 |
+| none (SharedID only) | 23,083 (22.5 KB): fits, 9,685 spare | 21,379 (20.9 KB): fits, 11,389 spare |
+| `clickid` | 25,468 (24.9 KB): fits, 7,300 spare | 23,765 (23.2 KB): fits, 9,003 spare |
+| [`cmp`](../../modules/cmp/README.md) | 26,914 (26.3 KB): fits, 5,854 spare | 25,209 (24.6 KB): fits, 7,559 spare |
+| [`gpp`](../../modules/gpp/README.md) | 26,138 (25.5 KB): fits, 6,630 spare | 24,432 (23.9 KB): fits, 8,336 spare |
+| `reflect` | 27,355 (26.7 KB): fits, 5,413 spare | 25,651 (25.0 KB): fits, 7,117 spare |
+| `ua` (the default parser: isbot, the bot flag only) | 31,909 (31.2 KB): fits, 859 spare | 30,205 (29.5 KB): fits, 2,563 spare |
+| [`tag-gateway`](../../modules/tag-gateway/README.md) | 31,369 (30.6 KB): fits, 1,399 spare | 29,642 (28.9 KB): fits, 3,126 spare |
+| `ip,clickid` | 27,333 (26.7 KB): fits, 5,435 spare | 25,608 (25.0 KB): fits, 7,160 spare |
+| `ip,reflect` | 29,221 (28.5 KB): fits, 3,547 spare | 27,494 (26.8 KB): fits, 5,274 spare |
+| `reflect,clickid` | 29,744 (29.0 KB): fits, 3,024 spare | 28,039 (27.4 KB): fits, 4,729 spare |
+| `ip,geo,bot` | 29,632 (28.9 KB): fits, 3,136 spare | 27,907 (27.3 KB): fits, 4,861 spare |
+| `cmp,reflect` | 31,192 (30.5 KB): fits, 1,576 spare | 29,486 (28.8 KB): fits, 3,282 spare |
+| `gpp,reflect` | 30,415 (29.7 KB): fits, 2,353 spare | 28,711 (28.0 KB): fits, 4,057 spare |
+| `cmp,gpp` | 29,332 (28.6 KB): fits, 3,436 spare | 27,626 (27.0 KB): fits, 5,142 spare |
+| `cmp,gpp,reflect` | 33,610 (32.8 KB): **over** by 842 | 31,904 (31.2 KB): fits, 864 spare |
+| `reflect,tag-gateway` | 35,648 (34.8 KB): **over** by 2,880 | 33,920 (33.1 KB): **over** by 1,152 |
+| `ip,geo,reflect,bot,clickid` | 36,298 (35.4 KB): **over** by 3,530 | 34,570 (33.8 KB): **over** by 1,802 |
+| `ip,geo,reflect,bot,ua,clickid` | 45,130 (44.1 KB): **over** by 12,362 | 43,402 (42.4 KB): **over** by 10,634 |
+| `ua` with Bowser | 67,917 (66.3 KB): **over** by 35,149 | 66,209 (64.7 KB): **over** by 33,441 |
 
 In short:
 
 - **Fit with the TCF decoder:** every single module except `ua` with Bowser, every pair above except `reflect,tag-gateway`, and `cmp,gpp`. `ua` and `tag-gateway` leave little room for anything else.
-- **Fit only with `--no-tcf`:** `cmp,gpp,reflect`, about 1.5 KB under the limit that way and just over it with the decoder (143 bytes over with the example's settings above, 122 with `SID_COOKIE_DOMAIN` `host-only` and no `domain` on the `reflect` cookie). Or drop `gpp` and rely on US Privacy, if your CMP sends it: `cmp,reflect` fits with the decoder.
+- **Fit only with `--no-tcf`:** `cmp,gpp,reflect`, about 0.8 KB under the limit that way and just over it with the decoder (842 bytes over with the example's settings above). Or drop `gpp` and rely on US Privacy, if your CMP sends it: `cmp,reflect` fits with the decoder.
 - **Don't fit either way:** `reflect,tag-gateway`, `ip,geo,reflect,bot,clickid` and anything larger, and `ua` with Bowser (Bowser alone is about 33 KB). Use the Worker, or drop modules.
 
 The Snippet ships its settings already validated. The build checks them as the Worker checks its variables (core's settings and each module's `SID_MODULE_CONFIG` entry, with the same error messages), and bundles the result rather than the code that checks it, so the Snippet doesn't carry the validators, their patterns or their error messages. It also leaves out code your settings can't reach: the per-site handling without `SID_HOSTS`, `reflect`'s per-cookie backups and `prefer` comparisons when no cookie uses them, and core's consent-provider code without a module that has one (`cmp`, `gpp`). So the sizes above depend a little on the settings, and the build prints yours. An invalid setting therefore fails the build, never a live request: the build is the only place a Snippet's settings are checked. `npm run test:snippet` (in CI) builds Snippets for the conformance cases' configurations and others, checks each answers exactly as the Worker with the same settings, and checks that invalid settings fail the build with the Worker's message.
