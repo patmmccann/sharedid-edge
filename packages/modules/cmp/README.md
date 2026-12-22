@@ -83,7 +83,7 @@ Settings are checked strictly: an unknown CMP or key, an empty or repeated categ
 
 In order, as the [specification](../../../spec/SPEC.md#opt-out-and-consent) has them:
 
-1. **The opt-out cookie, Global Privacy Control and COPPA** deny first, as always. The CMP cookie can't change that.
+1. **The opt-out cookie, Global Privacy Control, COPPA and a US Privacy opt-out of sale** deny first, as always. The CMP cookie can't change that.
 2. **A refusal in the CMP cookie denies** the SharedID and deletes the ID cookies, whether or not GDPR applies, and even when there's a TC string that allows it. A visitor who said no to your CMP is honoured everywhere.
 3. **A TC string, when there is one,** decides as today. A grant in the CMP cookie doesn't override a TC string that denies, or one that isn't valid.
 4. **A grant in the CMP cookie allows** the SharedID where GDPR applies and there's no TC string. That's the only case where the module allows something the worker would otherwise deny.

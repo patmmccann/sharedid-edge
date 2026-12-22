@@ -271,7 +271,7 @@ Call `/_sid/v1` before configuring the Google tag, and set what it returns as ev
     fetch('/_sid/v1', { credentials: 'include' }).then(response => response.json()),
     new Promise(resolve => setTimeout(resolve, 500))
   ])).catch(() => undefined).then(payload => {
-    const sharedid = payload?.sharedid;                       // absent without consent, after opt-out, with GPC or COPPA
+    const sharedid = payload?.sharedid;                       // absent without consent, after opt-out, with GPC, COPPA or a USP opt-out
     const country = payload?.ortb2?.device?.geo?.country;     // with SID_MODULES=geo: ISO 3166-1 alpha-3, such as "USA"
     if (sharedid !== undefined) gtag('set', { pubcid: sharedid });
     if (country !== undefined) gtag('set', { edge_country: country });
@@ -326,7 +326,7 @@ The two read consent from different places:
 
 | | Where it reads consent |
 | --- | --- |
-| **SharedID Edge** | The opt-out cookie (`_pubcid_optout`), `Sec-GPC: 1`, `coppa=1`, the TCF TC string (the `euconsent-v2` cookie or `gdpr_consent`), and with the opt-in modules, your CMP's own cookie ([`cmp`](../packages/modules/cmp/README.md)) and the GPP string's US sections ([`gpp`](../packages/modules/gpp/README.md)). A `us_privacy` opt-out of sale removes precise location and click IDs, not the SharedID. See [Consent and opt-out](consent.md). |
+| **SharedID Edge** | The opt-out cookie (`_pubcid_optout`), `Sec-GPC: 1`, `coppa=1`, the TCF TC string (the `euconsent-v2` cookie or `gdpr_consent`), and with the opt-in modules, your CMP's own cookie ([`cmp`](../packages/modules/cmp/README.md)) and the GPP string's US sections ([`gpp`](../packages/modules/gpp/README.md)). A `us_privacy` opt-out of sale removes the SharedID too, as well as precise location and click IDs. See [Consent and opt-out](consent.md). |
 | **sGTM** | Google Consent Mode, which the Google tag on the page adds to each request; the server container's Google tags adjust to it. Google: "you only need to set up consent mode in the web container" ([Consent mode with sGTM](https://developers.google.com/tag-platform/tag-manager/server-side/consent-mode)). In the event data it's the `x-ga-gcs` and `x-ga-gcd` parameters, among Google's [internal parameters](https://developers.google.com/tag-platform/tag-manager/server-side/internal-parameters), whose names "are subject to change" and whose format Google doesn't document. TCF strings are read when TCF support is enabled on the page. |
 
 Neither reads the other's signals today: SharedID Edge never sees Consent Mode, which lives in the page (a [consent provider](../spec/SPEC.md#consent-providers) for it is planned, alongside [Prebid.js issue #16159](https://github.com/prebid/Prebid.js/issues/16159)), and sGTM's Google tags don't read SharedID Edge's decision. So keep them consistent at the source:

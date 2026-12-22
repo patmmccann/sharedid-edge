@@ -64,7 +64,7 @@ For the applicable sections in `gpp_sid` order:
 2. a section with a sale, sharing or targeted advertising opt-out of 1 denies, with reason `<section>: opted out of sale`, `… of sharing` or `… of targeted advertising`, read in that order (US National version 3: `usnat: opted out`);
 3. a section with any known-child field of 1 (no consent) denies, with reason `<section>: no consent for a known child`.
 
-The first denial is the module's signal, `{ consent: 'denied', reason }`, so `X-SharedID-Status` is, for example, `denied: gpp: usnat: opted out of sale`. Otherwise there is no signal: the module **never grants**. Core's [precedence](../SPEC.md#opt-out-and-consent) then applies: GPC, COPPA and the opt-out cookie come first; the denial deletes the ID cookies, whether or not GDPR applies and over a TC string; with no signal nothing changes.
+The first denial is the module's signal, `{ consent: 'denied', reason }`, so `X-SharedID-Status` is, for example, `denied: gpp: usnat: opted out of sale`. Otherwise there is no signal: the module **never grants**. Core's [precedence](../SPEC.md#opt-out-and-consent) then applies: GPC, COPPA, a `us_privacy` opt-out of sale and the opt-out cookie come first; the denial deletes the ID cookies, whether or not GDPR applies and over a TC string; with no signal nothing changes.
 
 **Why an unreadable string denies.** When `gpp_sid` says a US section applies, the string is the visitor's US opt-out signal, and a string the module can't read may carry an opt-out it can't see. The module treats it as GPC treats a browser that says it opted out: no ID. A section version the IAB publishes after the module's is unreadable too, until the module learns it. This can only deny, never allow, so it can't weaken any other signal.
 

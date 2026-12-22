@@ -71,7 +71,7 @@ Set-Cookie: _pubcid=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; 
 Set-Cookie: _pubcid_sv=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; SameSite=Lax; Secure; HttpOnly
 ```
 
-This is a successful sync that tidies up, not a denial. A response that deletes ID cookies because of opt-out, GPC, COPPA or consent has `X-SharedID-Status: denied: …`, sets no ID, and deletes both the domain and the host-only copies; this one has no `X-SharedID-Status`, and refreshes the domain cookies. `/_sid/v1` does the same, with the JSON payload. With a single cookie of each name, or with `SID_COOKIE_DOMAIN=host-only`, nothing extra is sent.
+This is a successful sync that tidies up, not a denial. A response that deletes ID cookies because of opt-out, GPC, COPPA, a US Privacy opt-out of sale or consent has `X-SharedID-Status: denied: …`, sets no ID, and deletes both the domain and the host-only copies; this one has no `X-SharedID-Status`, and refreshes the domain cookies. `/_sid/v1` does the same, with the JSON payload. With a single cookie of each name, or with `SID_COOKIE_DOMAIN=host-only`, nothing extra is sent.
 
 ## `GET /_sid/v1`: the ID and the modules' output
 
@@ -197,7 +197,7 @@ With the opt-in [`encrypted-ip` module](../packages/modules/encrypted-ip/README.
 | Field | |
 | --- | --- |
 | `v` | Payload version, `1`. |
-| `sharedid` | The SharedID. Absent when storage isn't allowed (opt-out, GPC, COPPA, consent), or for a bot with `SID_SKIP_BOTS`. |
+| `sharedid` | The SharedID. Absent when storage isn't allowed (opt-out, GPC, COPPA, a US Privacy opt-out of sale, consent), or for a bot with `SID_SKIP_BOTS`. |
 | `eids` | OpenRTB `user.ext.eids`: the SharedID as `pubcid.org` (`atype` 1), then any IDs from modules. `[]` when there are none. |
 | `ortb2` | An OpenRTB 2.x first-party data fragment, merged from every module's output in `SID_MODULES` order, plus the traffic signal in `device.ext.traffic` (which the worker writes from every module's report and, on Cloudflare with Bot Management, the platform's verdict). Absent when there's nothing to return. Pass it to `pbjs.mergeConfig({ ortb2 })`. |
 | `eip` | The client IP encrypted per recipient, from the [`encrypted-ip`](../packages/modules/encrypted-ip/README.md) module: `google`, and `pbs` keyed by Prebid Server host (experimental), each `{ value, kid, stale? }`. Absent when there's none. Pass each value to its recipient only, never in `ortb2`. |
@@ -234,7 +234,7 @@ Plain text or no body, `Cache-Control: no-store`, no cookies, and nothing from t
 ## Debugging headers
 
 - `X-SharedID-Source`: where the ID came from: `cookie`, `recovery` (restored from the `HttpOnly` copy), `param` (adopted from Prebid.js's `?id=`) or `minted`.
-- `X-SharedID-Status: denied: <reason>`: why no ID was set. The reason is `opt-out`, `gpc`, `coppa` or `tcf: …`.
+- `X-SharedID-Status: denied: <reason>`: why no ID was set. The reason is `opt-out`, `gpc`, `coppa`, `us-privacy` (a `us_privacy` string that opts out of sale), a consent module's (`cmp: …`, `gpp: …`) or `tcf: …`.
 - `X-SharedID-Cookie-Domain` (on `/sync` and `/v1`, with [`SID_COOKIE_DOMAIN=auto`](configuration.md#cookie-domain-auto) only): the domain the cookies were set on, from the request's `cookie_domain`, or why they're host-only: `host-only: no cookie_domain` or `host-only: cookie_domain not this host or a parent`.
 - `X-SharedID-Status: skipped: bot`: [`SID_SKIP_BOTS`](modules.md#no-sharedid-for-bots) ruled the ID out. Nothing was set, and nothing deleted.
 - `X-SharedID-Forwarding` (on a forwarding module's paths only): `forwarded`, `anonymous` (Global Privacy Control, with the module set to forward without the client IP or location), `blocked: <reason>` (`opt-out`, `coppa`, `gpc`, `tcf: …`, or a consent provider's) or `error`. Never anything about the request.

@@ -56,5 +56,5 @@ Core and the project's modules never derive an ID from the IP address or other r
 - **Is opt-in:** it runs only when the deployer lists it in `SID_MODULES`, and never becomes the default.
 - **Is disclosed** in a clearly marked box at the **top** of its README: what the ID is derived from, who behind the same address shares it, and who can link it back (anyone with the key, say). The `ec` README's box is the model.
 - **Keeps the SharedID random:** it sets its own cookie or payload field, and never changes `_pubcid`.
-- **Still answers to the privacy lines:** no ID when GPC, COPPA, opt-out or consent rule it out, and an existing one is deleted. Declare `gvlid` so TCF vendor consent applies.
+- **Still answers to the privacy lines:** no ID when GPC, COPPA, a US Privacy opt-out of sale, opt-out or consent rule it out, and an existing one is deleted. Declare `gvlid` so TCF vendor consent applies.
 - **Logs nothing** about the request, and never returns the IP address itself.
