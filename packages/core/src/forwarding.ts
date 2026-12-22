@@ -3,7 +3,7 @@
 // only through `forward` below, which refuses hosts the module didn't declare and requests the privacy rules rule out.
 // Spec: "Forwarding modules" in spec/SPEC.md.
 import { ConfigError, hasDotSegment, type SharedIdEdgeConfig } from './config.js';
-import type { ConsentContext, ConsentSignal } from './consent.js';
+import type { ConsentContext, ConsentSignal, RestrictionsFlag } from './consent.js';
 import type { EdgeModule, ModuleContext } from './modules.js';
 
 /**
@@ -203,10 +203,11 @@ export function ownerOf(pathname: string, owned: readonly OwnedPath[]): OwnedPat
 }
 
 /**
- * The forwarding decision (spec: "Forwarding modules"): blocked on opt-out, COPPA, a consent provider's denial, an
- * unreadable TC string, GDPR without a TC string (a provider's grant doesn't lift it: the request goes to another
- * party), or GDPR without the module's purposes (`purposeDenial`); with GPC, blocked unless the module forwards
- * anonymously then.
+ * The forwarding decision (spec: "Forwarding modules"): blocked on opt-out, COPPA, a consent provider's denial, a
+ * consent module's `userData` restriction (the request sends the visitor's data to another party), an unreadable TC
+ * string, GDPR without a TC string (a provider's grant doesn't lift it: the request goes to another party), or the
+ * module's rule for running (`purposeDenial`: a consent module's restrictions, or GDPR without its purposes); with
+ * GPC, blocked unless the module forwards anonymously then.
  */
 export function forwardDecision(
   forwarding: Pick<ModuleForwarding, 'anonymousOnGpc'>,
@@ -221,6 +222,7 @@ export function forwardDecision(
   if (optedOut) return blocked('opt-out');
   if (consent.coppa) return blocked('coppa');
   if (signal?.consent === 'denied') return blocked(signal.reason);
+  if ((globalThis as RestrictionsFlag).__SID_NO_CONSENT_RESTRICTIONS__ !== true && consent.restricted?.userData !== undefined) return blocked(consent.restricted.userData);
   if (consent.tcString !== undefined && consent.tcf === undefined) return blocked(unreadableTcString);
   if (consent.gdprApplies === true && consent.tcString === undefined) return blocked('tcf: GDPR applies and there is no TC string');
   if (purposeDenial !== undefined) return blocked(purposeDenial);

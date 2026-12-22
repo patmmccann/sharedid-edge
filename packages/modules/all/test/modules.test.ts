@@ -13,8 +13,8 @@ describe('builtInModules', () => {
     expect(new ModuleRegistry(builtInModules).names()).toEqual(['ip', 'geo', 'reflect', 'bot', 'ua', 'clickid']);
   });
 
-  it('has no consent hook: default builds leave the code that runs them out (NO_CONSENT_HOOKS)', () => {
-    expect([...builtInModules, ...withBowser].filter(m => m.consent !== undefined).map(m => m.name)).toEqual([]);
+  it('has no consent or restrict hook: default builds leave the code that runs them out (NO_CONSENT_HOOKS, NO_CONSENT_RESTRICTIONS)', () => {
+    expect([...builtInModules, ...withBowser].filter(m => m.consent !== undefined || m.restrict !== undefined).map(m => m.name)).toEqual([]);
   });
 
   it('cannot be changed at run time', () => {

@@ -87,6 +87,21 @@ describe('ecDecision', () => {
     expect(ecDecision(consent({ tcString: 'x' }), false)).toMatchObject({ allowed: false, withdraw: false });
     expect(ecDecision(consent({ gdprApplies: true }), false)).toMatchObject({ allowed: false, withdraw: false });
   });
+  it('withdraws on a consent module\'s Purpose 1 restriction, even with Purpose 1, after opt-out, GPC, COPPA and US privacy', () => {
+    const restricted = { purposes: { 1: 'gcm: ad_storage denied' } };
+    expect(ecDecision(consent({ restricted }), false)).toEqual({ allowed: false, reason: 'gcm: ad_storage denied', withdraw: true });
+    expect(ecDecision(consent({ restricted, gdprApplies: true, tcString: 'x', tcf: tcf([1, 4]) }), false)).toMatchObject({ reason: 'gcm: ad_storage denied', withdraw: true });
+    expect(ecDecision(consent({ restricted, gpc: true }), false)).toMatchObject({ reason: 'gpc' });
+    expect(ecDecision(consent({ restricted }), true)).toMatchObject({ reason: 'opt-out' });
+    expect(ecDecision(consent({ restricted: { userData: 'x: y', vendors: 'x: y', purposes: { 3: 'x: y', 4: 'x: y', 7: 'x: y' } } }), false)).toEqual({ allowed: true });
+  });
+  it('returns no EID on a consent module\'s userData or Purpose 4 restriction', () => {
+    const allowing = { gdprApplies: true, tcString: 'x', tcf: tcf([1, 4]) };
+    expect(ecEidAllowed(consent({ ...allowing, restricted: { userData: 'x: y' } }))).toBe(false);
+    expect(ecEidAllowed(consent({ ...allowing, restricted: { purposes: { 4: 'x: y' } } }))).toBe(false);
+    expect(ecEidAllowed(consent({ restricted: { purposes: { 4: 'x: y' } } }))).toBe(false);
+    expect(ecEidAllowed(consent({ ...allowing, restricted: { vendors: 'x: y', purposes: { 7: 'x: y' } } }))).toBe(true);
+  });
   it('returns the EID only with Purposes 1 and 4 when there is a TC string, and outside GDPR without one', () => {
     expect(ecEidAllowed(consent({ tcString: 'x', tcf: tcf([1, 4]) }))).toBe(true);
     expect(ecEidAllowed(consent({ gdprApplies: true, tcString: 'x', tcf: tcf([1, 4]) }))).toBe(true);

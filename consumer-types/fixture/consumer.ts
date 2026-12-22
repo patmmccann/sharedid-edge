@@ -2,12 +2,15 @@
 // Type-checked against the packed package by scripts/consumer-types.mjs.
 import {
   storageDecision,
+  consentRestrictions,
   consentSignal,
   ModuleRegistry,
   readConsent,
   storageDecisionWith,
   type ConsentHookContext,
+  type ConsentRestrictions,
   type ConsentSignal,
+  type RestrictionReason,
   booleanFromEnv,
   cachedByEnv,
   clientIpFromHeader,
@@ -239,6 +242,17 @@ export const decided: StorageDecision = storageDecisionWith(config, consent, sig
 export const withoutProviders: StorageDecision = storageDecision(config, consent);
 // @ts-expect-error - a signal is granted or denied, nothing else
 export const maybe: ConsentSignal = { consent: 'maybe' };
+
+// A consent module's restrictions (a module's restrict hook), as core collects them.
+export const restricting: EdgeModule = defineModule({
+  name: 'restricting',
+  restrict: ({ url }: ConsentHookContext): ConsentRestrictions | undefined => (url.searchParams.has('nodata') ? { userData: 'no data', vendors: 'no data', purposes: { 7: 'no data' } } : undefined),
+  run: () => undefined
+});
+export const restricted: ConsentRestrictions | undefined = consentRestrictions(new ModuleRegistry([restricting]), config, { request: new Request('https://www.example.com/'), url: new URL('https://www.example.com/'), platform: {}, consent, cookies: new Map() });
+export const restrictionReason: RestrictionReason = 'restricting: no data';
+// @ts-expect-error - purposes are reasons by purpose number
+export const badRestrictions: ConsentRestrictions = { purposes: { 7: true } };
 
 // The rate limiter an adapter wires to its platform's counter (sync or async), and the request limits.
 const limiter: RateLimiter = (request: RateLimitRequest) => request.route === 'v1' || request.clientIp !== undefined || request.host === '';

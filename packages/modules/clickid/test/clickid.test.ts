@@ -1,7 +1,8 @@
-import { createHandler, resolveConfig, type PayloadV1, type SharedIdEdgeHandler } from '@sharedid-edge/core';
+import { createHandler, readConsent, resolveConfig, type PayloadV1, type SharedIdEdgeHandler } from '@sharedid-edge/core';
 import { DEFAULT_KEEPER_COOKIE, RESERVED_COOKIE_NAMES as REFLECT_RESERVED } from '@sharedid-edge/module-reflect';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  clickIdDenial,
   clickIdFrom,
   clickIdModule,
   clickIdModuleConfig,
@@ -349,6 +350,18 @@ describe('storing click IDs', () => {
 });
 
 describe('consent', () => {
+  it('denies on a consent module\'s restriction on Purpose 1 or 7, even with publisher consent, after the storage decision and US privacy', () => {
+    const consent = (query: string): ReturnType<typeof readConsent> => readConsent(new URL(`https://www.example.com/_sid/v1?${query}`), new Headers(), new Map(), {});
+    const allowed = { allowed: true } as const;
+    const restricted = { purposes: { 7: 'gcm: ad_user_data denied' } };
+    expect(clickIdDenial(allowed, { ...consent(''), restricted }, new Map())).toBe('gcm: ad_user_data denied');
+    expect(clickIdDenial(allowed, { ...consent(`gdpr=1&gdpr_consent=${TC_PUBLISHER_1_7}`), restricted }, new Map())).toBe('gcm: ad_user_data denied');
+    expect(clickIdDenial(allowed, { ...consent(''), restricted: { purposes: { 1: 'x: y' } } }, new Map())).toBe('x: y');
+    expect(clickIdDenial({ allowed: false, reason: 'gcm: ad_storage denied' }, { ...consent(''), restricted }, new Map())).toBe('gcm: ad_storage denied');
+    expect(clickIdDenial(allowed, { ...consent('us_privacy=1YYN'), restricted }, new Map())).toBe('us-privacy');
+    expect(clickIdDenial(allowed, { ...consent(''), restricted: { userData: 'x: y', vendors: 'x: y', purposes: { 3: 'x: y', 4: 'x: y' } } }, new Map())).toBeUndefined();
+  });
+
   const landing = v1(`https://www.example.com/?gclid=${GCLID}`);
   const stored = `_sid_gclid=1760000000.old; _sid_fbclid=1760000000.old2; _sid_ttclid=x`;
   const deletions = [
