@@ -424,6 +424,9 @@
       },
       "expect": {
         "status": 200,
+        "headers": {
+          "x-sharedid-status": "denied: us-privacy"
+        },
         "cookies": [
           {
             "name": "sid_intentiq",
@@ -432,17 +435,7 @@
           }
         ],
         "jsonIncludes": {
-          "eids": [
-            {
-              "source": "pubcid.org",
-              "uids": [
-                {
-                  "id": "c29cb2ae-769d-42f6-891a-f53cadee823d",
-                  "atype": 1
-                }
-              ]
-            }
-          ],
+          "eids": [],
           "ext": {
             "modules": {
               "intentiq": {

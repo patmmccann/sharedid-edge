@@ -62,7 +62,7 @@ Google's own `gcs` and `gcd` tag parameters aren't read, and neither is the page
 
 ## Consent rules
 
-**Only `denied` counts.** A signal is denied when a parameter for it says `denied` (a signal sent twice is denied if either copy says so). `granted`, any other value or a missing parameter changes nothing: **a grant never allows anything.** Where GDPR applies and there's no TC string, a visitor with every signal granted still gets no SharedID. A TC string, GPC, COPPA or the opt-out cookie that denies still denies. A denial applies wherever the visitor is, and whatever the TC string, GPP string or another consent module says.
+**Only `denied` counts.** A signal is denied when a parameter for it says `denied` (a signal sent twice is denied if either copy says so). `granted`, any other value or a missing parameter changes nothing: **a grant never allows anything.** Where GDPR applies and there's no TC string, a visitor with every signal granted still gets no SharedID. A TC string, GPC, COPPA, a US Privacy opt-out of sale or the opt-out cookie that denies still denies. A denial applies wherever the visitor is, and whatever the TC string, GPP string or another consent module says.
 
 | Denied | What the worker does | Reason |
 | --- | --- | --- |

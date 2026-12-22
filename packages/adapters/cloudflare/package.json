@@ -21,7 +21,8 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
     "test": "vitest run",
     "build:snippet": "node scripts/build-snippet.mjs",
-    "test:snippet": "node scripts/test-snippet.mjs"
+    "test:snippet": "node scripts/test-snippet.mjs",
+    "snippet:sizes": "node scripts/snippet-sizes.mjs"
   },
   "dependencies": {
     "@sharedid-edge/core": "0.1.0",

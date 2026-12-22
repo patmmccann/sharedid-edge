@@ -28,13 +28,13 @@ With both `ad_user_data` and `ad_personalization` denied, `vendors` has `ad_user
 
 So, through core's rules ([consent providers](../SPEC.md#consent-providers), [consent restrictions](../SPEC.md#consent-restrictions)):
 
-- **`ad_storage` denied:** no SharedID, existing ID cookies deleted (after the opt-out cookie, GPC and COPPA, which stay the reason first). No other consent provider's grant lifts it. Modules that follow the storage decision ([`reflect`](reflect.md), [`clickid`](clickid.md), [`encrypted-ip`](encrypted-ip.md), vendor modules' caches) store nothing; [`ec`](ec.md) withdraws its cookie; modules declaring Purpose 1 ([`tag-gateway`](tag-gateway.md), [`id5`](id5.md), [`intentiq`](intentiq.md)) don't run, and forwarding and module requests are blocked.
+- **`ad_storage` denied:** no SharedID, existing ID cookies deleted (after the opt-out cookie, GPC, COPPA and a `us_privacy` opt-out of sale, which stay the reason first). No other consent provider's grant lifts it. Modules that follow the storage decision ([`reflect`](reflect.md), [`clickid`](clickid.md), [`encrypted-ip`](encrypted-ip.md), vendor modules' caches) store nothing; [`ec`](ec.md) withdraws its cookie; modules declaring Purpose 1 ([`tag-gateway`](tag-gateway.md), [`id5`](id5.md), [`intentiq`](intentiq.md)) don't run, and forwarding and module requests are blocked.
 - **`ad_user_data` denied:** no precise location ([`ip`](ip.md), [`geo`](geo.md)'s precise fields, [`encrypted-ip`](encrypted-ip.md), the client IP and location `tag-gateway` would forward), no high-entropy device data from [`ua`](ua.md), nothing forwarded and no module requests, even anonymously under GPC; vendor modules (`gvlid`) and modules declaring Purpose 7 don't run, and vendor modules' opt-out cookies are deleted; `clickid` stores nothing and deletes click IDs; `ec` returns no EID.
 - **`ad_personalization` denied:** vendor modules and modules declaring Purposes 3 or 4 don't run, and vendor modules' opt-out cookies are deleted; `ec` returns no EID.
 
 The SharedID follows `ad_storage` alone, as Prebid.js's `accessDevice` does: a visitor who denies `ad_personalization` and grants `ad_storage` keeps it.
 
-**Never a grant.** The module never returns a grant and never lifts a restriction: where GDPR applies and there's no TC string, a visitor with every signal granted still gets no SharedID, and a TC string, GPC, COPPA or the opt-out cookie that denies still denies.
+**Never a grant.** The module never returns a grant and never lifts a restriction: where GDPR applies and there's no TC string, a visitor with every signal granted still gets no SharedID, and a TC string, GPC, COPPA, a `us_privacy` opt-out of sale or the opt-out cookie that denies still denies.
 
 **Reasons in more than one denial.** Each restriction gives the reason of the signal behind it. When a module is ruled out twice, the first rule in core's order gives the reason: the storage denial before `userData` in the forwarding decision, and `vendors` before a module's purposes, in their declared order, for running a module.
 

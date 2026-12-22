@@ -161,8 +161,8 @@ The payload is the same with or without a click ID, and when consent denies stor
 
 Click IDs exist to measure and attribute advertising, so the rules are at least as strict as for the SharedID. Nothing is stored, and the click ID cookies the browser has are **deleted**, when:
 
-- **the SharedID can't be stored:** the opt-out cookie, Global Privacy Control (`Sec-GPC: 1`), `coppa=1`, a TC string that doesn't give the SharedID's consent, or GDPR applying (by `gdpr=1` or the visitor's location) without a TC string;
-- **US privacy:** the `us_privacy` string opts out of sale (its third character is `Y`, as in `1YYN`). It's read from the `us_privacy` parameter, else from the `usprivacy` cookie that IAB's CCPA framework uses, since Prebid.js's `/_sid/sync` call carries no consent parameters;
+- **the SharedID can't be stored:** the opt-out cookie, Global Privacy Control (`Sec-GPC: 1`), `coppa=1`, a `us_privacy` opt-out of sale (the parameter), a TC string that doesn't give the SharedID's consent, or GDPR applying (by `gdpr=1` or the visitor's location) without a TC string;
+- **US privacy:** the `us_privacy` string opts out of sale (its third character is `Y`, as in `1YYN`). It's read from the `us_privacy` parameter (whose opt-out of sale also removes the SharedID, above), else from the `usprivacy` cookie that IAB's CCPA framework uses, since Prebid.js's `/_sid/sync` call without `pixelConsent` carries no consent parameters;
 - **TCF:** when there's a TC string (the `gdpr_consent` parameter or the CMP's `euconsent-v2` cookie) or GDPR applies, the publisher TC segment must consent to **Purposes 1 and 7** (store and access information on a device; measure advertising performance).
 
 Deleting needs the module to run, so it checks Purposes 1 and 7 itself rather than declaring them as module `purposes` (core skips a module with missing purposes before it runs).
@@ -244,7 +244,7 @@ The package also exports `landingUrl`, `clickIdFrom` and `storedClickId`, the st
 
 - **No `_sid_*` cookie after landing with `?gclid=…`:**
   - Check `ext.modules.clickid` in the `/_sid/v1` response (or `X-SharedID-Modules` on `/_sid/sync`). `error` means invalid settings; no entry means `clickid` isn't in `SID_MODULES` (or, on `/_sid/sync`, not in `SID_SYNC_MODULES`).
-  - `X-SharedID-Status: denied: …` on the response means consent denied storage; so do a `us_privacy` opt-out of sale and a TC string without Purpose 7, which leave no header. See [Consent and opt-out](#consent-and-opt-out).
+  - `X-SharedID-Status: denied: …` on the response means consent denied storage (`denied: us-privacy` for a `us_privacy` parameter that opts out of sale); so do an opt-out of sale in the `usprivacy` cookie and a TC string without Purpose 7, which leave no header. See [Consent and opt-out](#consent-and-opt-out).
   - **The referrer policy.** Without `url`, the module needs the full landing URL in the `Referer`. A page or site with `Referrer-Policy: no-referrer`, `origin` or `strict-origin` (as a header or a `<meta name="referrer">` tag) sends no query string, so there's nothing to find. Use the [snippet](#turning-it-on) with `url`, or a policy that keeps same-origin URLs (`strict-origin-when-cross-origin`, the default, or `same-origin`).
   - **The landing page doesn't call the worker.** The click ID is only in the landing page's URL. A landing page without Prebid.js (or whose sync doesn't fire on that page) and without the `/_sid/v1` snippet passes it by, and the next page's URL no longer has it. Add the snippet to landing pages.
   - **The URL is on another host:** a landing page on `shop.example.com` calling the worker on `www.example.com` needs `"hosts": ["shop.example.com"]`.

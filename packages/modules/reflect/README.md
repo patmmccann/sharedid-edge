@@ -86,7 +86,7 @@ On each `/_sid/sync` or `/_sid/v1` request, for each configured cookie, in the o
 | The request doesn't carry it otherwise, or its value is empty | none |
 | Any copy of it holds its owner's [opt-out marker](#vendor-opt-out-markers) (`id5id`, `__uid_2`) | none, whatever `prefer` says: neither the marker nor an ID next to it is set again or restored, and with `restore`, its saved value is dropped |
 | Its value is quoted (`"…"`), longer than 1024 characters, or has characters a cookie value can't have (spaces, commas, `;`, `\`, non-ASCII) | none: it can't be set again unchanged, so it's left alone (and with `restore`, its saved value is dropped) |
-| The worker may not store the SharedID (opt-out, GPC, COPPA, consent) | none, and nothing is deleted; the keeper, if the browser has one, is deleted |
+| The worker may not store the SharedID (opt-out, GPC, COPPA, a US Privacy opt-out of sale, consent) | none, and nothing is deleted; the keeper, if the browser has one, is deleted |
 
 The value is copied **byte for byte**. Percent-encoding, base64 padding (`=`), `+` and `/` stay exactly as they are; nothing is decoded or re-encoded. When the `Cookie` header has the same name twice (see below), the first one is used.
 
@@ -527,7 +527,7 @@ If you pass consent to the worker (`gdpr`, `gdpr_consent`), add the same query p
 
 ### Consent and opt-out
 
-- The keeper reflects and restores only when the worker would store the SharedID: not on opt-out, Global Privacy Control, `coppa=1`, a TC string that doesn't give the SharedID's consent, or GDPR without a TC string. See [Consent and opt-out](#consent-and-opt-out).
+- The keeper reflects and restores only when the worker would store the SharedID: not on opt-out, Global Privacy Control, `coppa=1`, a `us_privacy` opt-out of sale, a TC string that doesn't give the SharedID's consent, or GDPR without a TC string. See [Consent and opt-out](#consent-and-opt-out).
 - When storage isn't allowed, the worker **deletes the keeper** (it's the worker's own store of these values) but leaves `_ga`, `_gcl_aw` and `_gcl_au` alone: they're Google's tag's cookies, and they expire on their own schedule.
 - **`/_sid/optout`** always deletes the keeper. It deletes the Google cookies only if you set `"deleteOnOptOut": true` on them.
 - The keeper follows the worker's storage decision, not your CMP's analytics and advertising choices. That decision includes Google Consent Mode's `ad_storage` only with the opt-in [`gcm`](../gcm/README.md) module, when the request carries `gcm_ad_storage=denied` (Prebid.js's pixel call does with `pixelConsent: true` and `consentManagementGcm`), and never `analytics_storage`. If your consent setup can refuse analytics or ads storage while allowing the SharedID, either leave `restore` off, or keep `reflect` off `/_sid/sync` (set `SID_SYNC_MODULES` without it, or to `none`) and call `/_sid/v1` only when those are allowed too.

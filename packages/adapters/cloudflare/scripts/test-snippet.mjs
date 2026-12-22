@@ -91,7 +91,8 @@ const CONFIGS = {
     SID_MODULES: 'cmp,reflect',
     SID_MODULE_CONFIG: { ...reflect([{ name: 'uid1', maxAgeDays: 365, restore: true }]), cmp: { cookieyes: {}, onetrust: { categories: ['C0004', 'C0002'] }, cookiebot: {}, complianz: {}, iubenda: {}, borlabs: { cookie: 'borlabs-cookie' } } }
   },
-  'gpp (a consent provider) after cmp, and reflect': {
+  // Over the Snippet's limit with the TCF decoder, so built --no-tcf (NO_TCF_CONFIGS).
+  'gpp (a consent provider) after cmp, and reflect, --no-tcf': {
     SID_COOKIE_DOMAIN: 'host-only',
     SID_MODULES: 'cmp,gpp,reflect',
     SID_MODULE_CONFIG: { ...reflect([{ name: 'uid1', maxAgeDays: 365, restore: true }]), cmp: { cookieyes: {} } }
@@ -105,6 +106,8 @@ const CONFIGS = {
     }
   }
 };
+/** Configurations above built --no-tcf: the Snippet and the Worker both leave the TCF decoder out. */
+const NO_TCF_CONFIGS = new Set(['gpp (a consent provider) after cmp, and reflect, --no-tcf']);
 const keeper = Buffer.from(JSON.stringify({ uid1: 'kept-value', _ga: 'GA1.1.111.1600000000' })).toString('base64url');
 const ga = (seconds) => `GA1.1.222.${String(seconds)}`;
 /** Requests for the configurations above: each route, with cookies that exercise each module's paths. */
@@ -302,7 +305,7 @@ try {
 
   // 2. The configurations above, with every request, on each host for SID_HOSTS.
   for (const [label, config] of Object.entries(CONFIGS)) {
-    await compare(label, config, REQUESTS, config.SID_HOSTS === undefined ? ['127.0.0.1'] : ['127.0.0.1', 'localhost', 'other.example']);
+    await compare(label, config, REQUESTS, config.SID_HOSTS === undefined ? ['127.0.0.1'] : ['127.0.0.1', 'localhost', 'other.example'], { noTcf: NO_TCF_CONFIGS.has(label) });
   }
 
   // 3. Invalid configurations fail the Snippet build, with the Worker's message.

@@ -250,7 +250,7 @@ console.log(`\nSharedID Edge Snippet: ${show(outfile)}
   Modules: ${moduleNames.length === 0 ? 'none' : moduleNames.join(', ')}
   User-Agent parser: ${parserLine}
   TCF decoder: ${noTcf ? `left out (--no-tcf), saving ${kb(tcfBytes)} minified (${kb(tcfGzipped)} gzipped): a TC string denies storage` : `included (--no-tcf would save ${kb(tcfBytes)} minified, ${kb(tcfGzipped)} gzipped, if the site never needs TCF)`}
-  Size: ${kb(size)} minified, of the ${kb(SNIPPET_LIMIT)} limit (${kb(gzipped)} gzipped; the check uses the minified size)
+  Size: ${kb(size)} minified (${String(size)} bytes), of the ${kb(SNIPPET_LIMIT)} limit (${kb(gzipped)} gzipped; the check uses the minified size)
   By part (minified, before gzip):
 ${breakdown}`);
 
