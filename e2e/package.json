@@ -17,7 +17,7 @@
     "@playwright/test": "^1.66.0",
     "@types/node": "^24.19.5",
     "@types/selenium-webdriver": "^4.35.7",
-    "prebid.js": "11.60.0",
+    "prebid.js": "11.61.0",
     "selenium-webdriver": "^4.55.0",
     "typescript": "~7.0.2"
   }
