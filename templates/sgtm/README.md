@@ -49,7 +49,7 @@ A valid ID matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`. Values are read as the 
 It returns `undefined`:
 
 - when neither cookie is there or valid (a first page view before Prebid.js or SharedID Edge set it, or consent that ruled it out: SharedID Edge deletes the cookies then);
-- when the opt-out cookie, `_pubcid_optout`, is present;
+- when the opt-out cookie, `_pubcid_optout`, is present. A server can't read the browser's local storage, so an opt-out kept only there (Prebid.js reads both) doesn't reach the template;
 - for a request with `Sec-GPC: 1` (Global Privacy Control), unless you untick that field. SharedID Edge deletes the ID cookies on its next call for such a browser, but the request sGTM gets may come first.
 
 It doesn't read TCF, Google Consent Mode or other consent signals. Gate the tags that use it as you gate any tag ([Consent](../../docs/sgtm.md#consent-keeping-consent-mode-and-sharedid-edge-consistent)).
