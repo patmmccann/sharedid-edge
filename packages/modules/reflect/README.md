@@ -373,30 +373,21 @@ The [browser tests](../../../e2e/AGENTS.md) check this with Prebid.js 11.60.0 an
 }
 ```
 
-And, once your Prebid.js has it, tell the module a server keeps them:
-
-```js
-{
-  name: 'criteo',
-  storage: { type: 'cookie&html5', name: 'criteoId', serverSet: true }
-}
-```
-
 - **No `domain`:** the cookies get `SID_COOKIE_DOMAIN`'s domain, which is where the module writes them (the registrable domain) when `SID_COOKIE_DOMAIN` is your registrable domain, as Prebid.js needs for SharedID. Check that there's one `cto_bidid` and one `cto_bundle` in the developer tools, each with a Domain of `.example.com`.
 - **`maxAgeDays: 390`:** the module's own lifetime.
 - **`httpOnly: false`:** the module reads both from script.
 - **`restore: true`:** if they're deleted, the next pixel call sets the saved values again from the [keeper](#the-keeper-cookie). The module reads `cto_bundle` when the page loads, before the pixel call, so on that page view it falls back to its local storage copy, or asks Criteo without one; what Criteo answers is written from script and wins (the default `prefer`).
-- **`serverSet: true`** (the Prebid.js release that includes prebid/Prebid.js#16605; pending): when Criteo returns the `cto_bidid` and `cto_bundle` the cookies already hold, the module doesn't write them from script again, so the server's expiry stands. A different value is still written, and a missing ID still deletes `cto_bidid`. Without the flag (and in Prebid.js releases without it), the module rewrites both from script on every page view, which makes them script-set (capped at 7 days in Safari) until the next pixel call sets them from the server again. **Set it only with `reflect` on both cookies:** with the flag on, script no longer renews an unchanged cookie, so its lifetime depends on the server.
-- **`storage` is needed for `serverSet`, and the module then manages it.** Criteo asks publishers not to configure `storage` for this module, since the User ID module would cache the ID and skip Criteo's call on later page views. With `serverSet`, the User ID module keeps no copy and the module still calls Criteo on every page view. `storage.name` must be a name the module doesn't use itself (`criteoId`, not `cto_bidid`).
-- **It helps only while Criteo answers with the same values.** The module writes whatever Criteo returns; if Criteo returns a new `cto_bundle` on each call, it's written from script on every page view, with or without the flag, and only the next pixel call makes it server-set again. Check this on your own site: the **Verify** steps below show it.
+- **The module still writes both cookies from page script on every page view.** Criteo re-encrypts `cto_bidid` and `cto_bundle` on every call to `gum.criteo.com`, so it returns new values each time, even for a browser it already knows, and the module writes them from script. Between that write and the next page view's pixel call they're script-set, capped at 7 days in Safari. What `reflect` adds is `restore`: when Safari has deleted them, the keeper puts the last values back, and Criteo still recognises the browser from them.
+- **Criteo can also write `cto_bundle` from its own server.** For publishers with the relevant setup with Criteo, Criteo's answer carries an `acwsUrl`, which the module calls instead of writing `cto_bundle` from script; it covers `cto_bundle` only.
 - **Prebid.js's `storageControl` module blocks `cto_bidid`.** Criteo discloses `cto_bundle` (as a cookie and in local storage) but not `cto_bidid`, so with `storageControl` at its default (`strict`) enforcement the module can't store `cto_bidid` at all, and only `cto_bundle` is kept. That doesn't stop `reflect` from keeping `cto_bundle`.
 
 **Verify.** Load three pages, then in the developer tools:
 
-- **Network:** from the second page view on, each `/_sid/sync` response has `Set-Cookie: cto_bidid=…` and `Set-Cookie: cto_bundle=…`, each `; Max-Age=33696000; Expires=…; Path=/; Domain=example.com; SameSite=Lax; Secure`, with the values the request's `Cookie` header carried. The module's request to `gum.criteo.com` carries `bundle=` with your `cto_bundle`; compare the `bundle` in Criteo's answer with it.
-- **Application (Storage in Safari), Cookies:** one `cto_bidid` and one `cto_bundle`, their **Expires** 390 days out. With `serverSet`, that stays so after Criteo's answer on the third page view; a page-script write would show the expiry counted from that write, and in Safari 7 days.
+- **Network:** from the second page view on, each `/_sid/sync` response has `Set-Cookie: cto_bidid=…` and `Set-Cookie: cto_bundle=…`, each `; Max-Age=33696000; Expires=…; Path=/; Domain=example.com; SameSite=Lax; Secure`, with the values the request's `Cookie` header carried. The module's request to `gum.criteo.com` carries `bundle=` with your `cto_bundle`, and Criteo's answer has new `bidId` and `bundle` values.
+- **Application (Storage in Safari), Cookies:** one `cto_bidid` and one `cto_bundle`, with Criteo's newest values. After the module's write, their **Expires** is counted from that write (in Safari, 7 days at most); the next page view's pixel call sets them again for 390 days.
+- **Restore:** delete `cto_bidid` and `cto_bundle` and load a page. Its `/_sid/sync` response sets both again, with the values the keeper saved, unless the module has already written Criteo's new answer, which then wins.
 
-The [browser tests](../../../e2e/AGENTS.md) check this with Criteo's host answered by a stub, in Chromium, Firefox and WebKit: both cookies are set from the server for 390 days on the cookie domain, deleted ones come back from the keeper, and without `serverSet` the module writes them from page script on every page view. The test that `serverSet` stops those writes waits for a Prebid.js release with the flag. The test page loads the module only with `?criteo=on` (or `?criteo=serverSet`).
+The [browser tests](../../../e2e/AGENTS.md) check this with Criteo's host answered by a stub, in Chromium, Firefox and WebKit: both cookies are set from the server for 390 days on the cookie domain, deleted ones come back from the keeper, and the module writes them from page script on every page view. The test page loads the module only with `?criteo=on`.
 
 ## Make Teads' ID sticky
 
