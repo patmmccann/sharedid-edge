@@ -819,8 +819,8 @@ describe('the revocation marker (_pubcid_rv)', () => {
 
   it('restores nothing saved before it, whatever prefer says, and keeps only the present values', async () => {
     const saved = keeper({ _ga: ga, uid1: 'old' });
-    expect(await call(`_sid_keep=${saved}; _pubcid_rv=1`)).toEqual(['_sid_keep=']);
-    expect(await call(`uid1=new; _sid_keep=${saved}; _pubcid_rv=1`)).toEqual(['_sid_keep=', 'uid1=new', `_sid_keep=${keeper({ uid1: 'new' })}`]);
+    expect(await call(`_sid_keep=${saved}; _pubcid_rv=1`)).toEqual(['_sid_keep=', '_sid_keep=']);
+    expect(await call(`uid1=new; _sid_keep=${saved}; _pubcid_rv=1`)).toEqual(['_sid_keep=', '_sid_keep=', 'uid1=new', `_sid_keep=${keeper({ uid1: 'new' })}`]);
   });
 
   it('restores as usual without it', async () => {
@@ -861,6 +861,14 @@ describe('the revocation marker (_pubcid_rv)', () => {
     expect(await visit()).toEqual(['uid1=new']);
   });
 
+  it('deletes a host-only copy too when the keeper is on a fixed domain, so one left from a host-only setup restores nothing', async () => {
+    const env = { SID_MODULES: 'reflect', SID_COOKIE_DOMAIN: 'example.com', SID_MODULE_CONFIG: JSON.stringify({ reflect: { cookies: [{ ...UID, domain: undefined }] } }) };
+    const response = await createHandler({ config: resolveConfig(env), modules: [reflectModule] })(new Request('https://www.example.com/_sid/v1', { headers: { Cookie: `_sid_keep=${keeper({ uid1: 'old' })}; _pubcid_rv=1` } }));
+    const lines = response.headers.getSetCookie();
+    expect(lines.filter(c => c.startsWith('uid1='))).toEqual([]);
+    expect(lines.filter(c => c.startsWith('_sid_keep=')).map(c => `${c.split(';')[0] ?? ''} ${/; Domain=([^;]+)/.exec(c)?.[1] ?? 'host-only'}`)).toEqual(['_sid_keep= example.com', '_sid_keep= host-only']);
+  });
+
   it('deletes per-cookie backups on every domain they could be on with auto', async () => {
     const env = { SID_MODULES: 'reflect', SID_COOKIE_DOMAIN: 'auto', SID_MODULE_CONFIG: JSON.stringify({ reflect: { cookies: [{ ...UID, domain: 'auto' }], keeper: { mode: 'per-cookie' } } }) };
     const response = await createHandler({ config: resolveConfig(env), modules: [reflectModule] })(new Request('https://www.example.com/_sid/v1', { headers: { Cookie: 'uid1=new; uid1_backup=old; _pubcid_rv=1' } }));
@@ -872,7 +880,7 @@ describe('the revocation marker (_pubcid_rv)', () => {
   });
 
   it('deletes per-cookie backups saved before it', async () => {
-    expect(await call(`_ga_backup=${ga}; uid1=new; uid1_backup=old; _pubcid_rv=1`, { mode: 'per-cookie' })).toEqual(['_ga_backup=', 'uid1_backup=', 'uid1=new', 'uid1_backup=new']);
+    expect(await call(`_ga_backup=${ga}; uid1=new; uid1_backup=old; _pubcid_rv=1`, { mode: 'per-cookie' })).toEqual(['_ga_backup=', '_ga_backup=', 'uid1_backup=', 'uid1_backup=', 'uid1=new', 'uid1_backup=new']);
   });
 });
 
