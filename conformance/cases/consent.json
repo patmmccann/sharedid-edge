@@ -1,6 +1,6 @@
 {
   "$schema": "../case-file.schema.json",
-  "description": "Consent in publisher mode (the default). Global Privacy Control, or coppa=1, denies storage. A TC string needs publisher consent (the publisher TC segment) for Purpose 1, and publisher consent or legitimate interest for at least one of Purposes 2-10, even with gdpr=0. When GDPR applies, no TC string denies storage. Denied requests delete existing ID cookies. TC strings: CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.eAAAAAAAAA has publisher consent for purposes 1-2; ….cAAAAAAAAA for purpose 1 only; ….cAAAAEAAAA consent for purpose 1 and legitimate interest for purpose 7; ….aAAAAAAAAA for purpose 2 only; ….YAAAAAAAAA is a publisher TC segment with no consents (a string with more than one publisher TC segment is invalid, even when they are identical); CAAAAAAAAAAAAAAAAAAAAAAAAPAAAAAAAAAAAAAAAAAA has vendor consent for purposes 1-4 and no publisher segment.",
+  "description": "Consent in publisher mode (the default). Global Privacy Control, coppa=1, or a us_privacy string that opts out of sale (Y as its third character), denies storage; a us_privacy string that doesn't (1YNY, 1---, 1NNN), or is too short to say, changes nothing. A TC string needs publisher consent (the publisher TC segment) for Purpose 1, and publisher consent or legitimate interest for at least one of Purposes 2-10, even with gdpr=0. When GDPR applies, no TC string denies storage. Denied requests delete existing ID cookies. TC strings: CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.eAAAAAAAAA has publisher consent for purposes 1-2; ….cAAAAAAAAA for purpose 1 only; ….cAAAAEAAAA consent for purpose 1 and legitimate interest for purpose 7; ….aAAAAAAAAA for purpose 2 only; ….YAAAAAAAAA is a publisher TC segment with no consents (a string with more than one publisher TC segment is invalid, even when they are identical); CAAAAAAAAAAAAAAAAAAAAAAAAPAAAAAAAAAAAAAAAAAA has vendor consent for purposes 1-4 and no publisher segment.",
   "config": {},
   "cases": [
     {
@@ -111,9 +111,49 @@
       "expect": { "status": 200, "cookies": [{ "name": "_pubcid", "value": "", "maxAge": 0 }, { "name": "_pubcid_sv", "value": "", "maxAge": 0 }], "onlyListedCookies": true }
     },
     {
+      "name": "sets nothing with a us_privacy opt-out of sale, even with consent",
+      "request": { "path": "/_sid/sync?id=pubcid%253Ac29cb2ae-769d-42f6-891a-f53cadee823d&us_privacy=1YYY&gdpr=1&gdpr_consent=CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.eAAAAAAAAA" },
+      "expect": { "status": 200, "headers": { "x-sharedid-status": "denied: us-privacy" }, "noCookies": true }
+    },
+    {
+      "name": "deletes existing cookies with a us_privacy opt-out of sale",
+      "request": { "path": "/_sid/sync?us_privacy=1NYN", "headers": { "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d; _pubcid_sv=c29cb2ae-769d-42f6-891a-f53cadee823d" } },
+      "expect": { "status": 200, "headers": { "x-sharedid-status": "denied: us-privacy" }, "cookies": [{ "name": "_pubcid", "value": "", "maxAge": 0 }, { "name": "_pubcid_sv", "value": "", "maxAge": 0 }], "onlyListedCookies": true }
+    },
+    {
+      "name": "leaves no SharedID in the payload with a us_privacy opt-out of sale",
+      "request": { "path": "/_sid/v1?us_privacy=1YYY", "headers": { "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d" } },
+      "expect": { "status": 200, "headers": { "x-sharedid-status": "denied: us-privacy" }, "jsonAbsent": ["sharedid"], "cookies": [{ "name": "_pubcid", "value": "", "maxAge": 0 }, { "name": "_pubcid_sv", "value": "", "maxAge": 0 }], "onlyListedCookies": true }
+    },
+    {
+      "name": "keeps the cookie with us_privacy=1YNY (no opt-out of sale)",
+      "request": { "path": "/_sid/sync?us_privacy=1YNY", "headers": { "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d" } },
+      "expect": { "status": 200, "cookies": [{ "name": "_pubcid", "value": "c29cb2ae-769d-42f6-891a-f53cadee823d" }] }
+    },
+    {
+      "name": "keeps the cookie with us_privacy=1--- (no opt-out of sale)",
+      "request": { "path": "/_sid/sync?us_privacy=1---", "headers": { "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d" } },
+      "expect": { "status": 200, "cookies": [{ "name": "_pubcid", "value": "c29cb2ae-769d-42f6-891a-f53cadee823d" }] }
+    },
+    {
+      "name": "keeps the cookie with us_privacy=1NNN (no opt-out of sale)",
+      "request": { "path": "/_sid/sync?us_privacy=1NNN", "headers": { "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d" } },
+      "expect": { "status": 200, "cookies": [{ "name": "_pubcid", "value": "c29cb2ae-769d-42f6-891a-f53cadee823d" }] }
+    },
+    {
+      "name": "keeps the cookie with us_privacy=1Y (too short to say)",
+      "request": { "path": "/_sid/sync?us_privacy=1Y", "headers": { "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d" } },
+      "expect": { "status": 200, "cookies": [{ "name": "_pubcid", "value": "c29cb2ae-769d-42f6-891a-f53cadee823d" }] }
+    },
+    {
       "name": "sets the cookie when GDPR doesn't apply and there is no TC string",
       "request": { "path": "/_sid/sync?id=pubcid%253Ac29cb2ae-769d-42f6-891a-f53cadee823d&gdpr=0" },
       "expect": { "status": 200, "cookies": [{ "name": "_pubcid", "value": "c29cb2ae-769d-42f6-891a-f53cadee823d" }] }
+    },
+    {
+      "name": "ignores Google Consent Mode's gcm_* parameters without the opt-in gcm module",
+      "request": {"path": "/_sid/sync?id=pubcid%253Ac29cb2ae-769d-42f6-891a-f53cadee823d&gcm_ad_storage=denied&gcm_ad_user_data=denied&gcm_ad_personalization=denied"},
+      "expect": {"status":200,"cookies":[{"name":"_pubcid","value":"c29cb2ae-769d-42f6-891a-f53cadee823d"}],"absentHeaders":["x-sharedid-status"]}
     }
   ]
 }

@@ -90,14 +90,14 @@ export async function bundleAdapter({ root, entry, file, label, options = {}, ar
     ...chosen.options,
     // Settings are validated at run time here: only the Cloudflare Snippet, which validates them when it's built, sets
     // this to true. Defined false so the modules' check for it compiles away.
-    // Without --module the list is the built-in modules, none of which has a consent hook: core's code that runs them
-    // compiles away (NO_CONSENT_HOOKS in packages/core/src/modules.ts).
+    // Without --module the list is the built-in modules, none of which has a consent or restrict hook: core's code that
+    // runs them compiles away (NO_CONSENT_HOOKS in packages/core/src/modules.ts, NO_CONSENT_RESTRICTIONS in consent.ts).
     // No bundled adapter wires a rate limiter (`rateLimit`): core's check for one compiles away (NO_RATE_LIMIT in
     // packages/core/src/handler.ts).
     // The TCF decoder is in unless --no-tcf leaves it out (NO_TCF in packages/core/src/consent.ts).
     // Nor does any built-in module forward requests: without --module, core's forwarding code compiles away
     // (NO_FORWARDING in packages/core/src/handler.ts).
-    define: { 'globalThis.__SID_PREVALIDATED__': 'false', 'globalThis.__SID_NO_CONSENT_HOOKS__': String(extra.length === 0), 'globalThis.__SID_NO_FORWARDING__': String(extra.length === 0), 'globalThis.__SID_NO_RATE_LIMIT__': 'true', 'globalThis.__SID_NO_TCF__': String(args['no-tcf']), ...options.define, ...chosen.options?.define },
+    define: { 'globalThis.__SID_PREVALIDATED__': 'false', 'globalThis.__SID_NO_CONSENT_HOOKS__': String(extra.length === 0), 'globalThis.__SID_NO_CONSENT_RESTRICTIONS__': String(extra.length === 0), 'globalThis.__SID_NO_FORWARDING__': String(extra.length === 0), 'globalThis.__SID_NO_RATE_LIMIT__': 'true', 'globalThis.__SID_NO_TCF__': String(args['no-tcf']), ...options.define, ...chosen.options?.define },
     ...moduleAlias(root, args.bowser, extra)
   });
   const labelled = `${label}${chosen.label === undefined ? '' : ` ${chosen.label}`}${args.bowser ? ' with Bowser' : ''}${extra.length > 0 ? ` with ${extra.map(spec => spec.slice(0, spec.indexOf('#'))).join(', ')}` : ''}${args['no-tcf'] ? ' without TCF' : ''}`;

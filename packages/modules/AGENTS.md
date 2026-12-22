@@ -30,14 +30,14 @@ export const example = defineModule({
 - Data that locates the user precisely (a full IP address, coordinates, a postal code, a city) is sent in full or not at all, and left out when `preciseLocationDenial(consent)` gives a reason.
 - `context.cookieDomain` is `SID_COOKIE_DOMAIN`, the `Domain` core gives your cookies when you don't set one, or `undefined` for host-only (with `SID_COOKIE_DOMAIN=auto`, this request's resolved domain). A cookie's `hostOnly: true` overrides it.
 - **A `domain` setting takes `auto` too** (`reflect`, `clickid`, `ec` do): pass it through as the cookie's `domain: 'auto'`, and core sets it on the domain Prebid.js reported (`cookie_domain`, checked against the host), else host-only, and deletes it everywhere it could be when you delete it (`maxAgeSeconds: 0`), on opt-out or otherwise. `context.autoCookieDomain` is that domain (undefined for host-only), for a module that needs it, as `reflect` does to tidy duplicates. See [Cookie domain `auto`](../../spec/SPEC.md#cookie-domain-auto).
-- `context.storage` is the worker's own storage decision for the SharedID (`{ allowed: false, reason }` on opt-out, GPC, COPPA or denied consent). A module that stores or extends an identifier should follow it, as `reflect` does.
+- `context.storage` is the worker's own storage decision for the SharedID (`{ allowed: false, reason }` on opt-out, GPC, COPPA, a US Privacy opt-out of sale or denied consent). A module that stores or extends an identifier should follow it, as `reflect` does.
 - Don't put personal data in the output unless the publisher enabled it in the module's config, and default to off. Never log, store or hash request data, or put it anywhere but the response to the same request.
 - A module that throws or exceeds `SID_MODULE_TIMEOUT_MS` is reported (`ext.modules`) and left out. Don't rely on that for control flow; return `undefined` when there's nothing to add.
 - A module with a `gvlid` acts for that TCF vendor: where GDPR applies, core runs it only with a readable TC string whose core segment has the vendor's consent and consent for each of its `purposes` (the publisher segment doesn't count), and when it skips the module it deletes the cookies the module declares in `optOutCookies` (those the browser sent). A module without a `gvlid` acts for the publisher: its `purposes` are checked in the publisher segment.
 
 ## Consent providers
 
-A module can read a consent signal core doesn't (a CMP's cookie, Google Consent Mode; TCF stays in core, and builds that never need it leave its decoder out with `--no-tcf`) with a `consent(context)` hook; spec: [Consent providers](../../spec/SPEC.md#consent-providers).
+A module can read a consent signal core doesn't (a CMP's cookie, a GPP string, Google Consent Mode's `gcm_*` parameters; TCF stays in core, and builds that never need it leave its decoder out with `--no-tcf`) with a `consent(context)` hook; spec: [Consent providers](../../spec/SPEC.md#consent-providers).
 
 ```ts
 consent({ cookies, config }) {   // synchronous; the request, URL, cookies, platform, core's consent signals, config
@@ -46,13 +46,14 @@ consent({ cookies, config }) {   // synchronous; the request, URL, cookies, plat
 ```
 
 - **Unknown on doubt.** Return `undefined` for a missing, malformed or pre-choice signal, never `granted`. Parse defensively and don't throw on request data: a hook that throws denies storage (`<name>: error`), for every request, which is right for invalid settings (fail closed) and wrong for one odd cookie.
-- **What a signal can do:** a denial denies the SharedID everywhere (GDPR or not, TC string or not) and deletes it; a grant only allows it where GDPR applies and there's no TC string. GPC, COPPA and the opt-out cookie come first. Don't try to get round that in the module.
+- **What a signal can do:** a denial denies the SharedID everywhere (GDPR or not, TC string or not) and deletes it; a grant only allows it where GDPR applies and there's no TC string. GPC, COPPA, a US Privacy opt-out of sale and the opt-out cookie come first. Don't try to get round that in the module.
 - **Runs whenever it's in `SID_MODULES`,** on `/v1` and `/sync`, whatever its `routes`; `run` still runs only on its routes. Keep the hook cheap: it runs on every request.
+- **Restrictions beyond the SharedID:** a `restrict(context)` hook returns `{ userData?, vendors?, purposes? }` (each a reason; `purposes` by TCF purpose number), which core applies to precise location, forwarding and module runs (spec: [Consent restrictions](../../spec/SPEC.md#consent-restrictions)); `gcm` is the model. It runs on opt-out too, and only restricts. A module that applies TCF purposes to its own data itself (`clickid`, `ec`) also follows `consent.restricted` for those purposes.
 - **Opt-in builds.** No built-in module has a hook (a test in `all/` checks): the default builds define `globalThis.__SID_NO_CONSENT_HOOKS__` so core's provider code compiles away ([`NO_CONSENT_HOOKS`](../core/src/modules.ts)). A module with a hook is therefore an [opt-in module](#opt-in-modules), added with `--module`; adding one to `builtInModules` would be silently ignored by those builds.
 
 ## Opt-in modules
 
-A project module that most deployments don't need, or that would make every build bigger, is opt-in: `"optIn": true` and `"export"` in its `sharedidEdge` block, and not in `builtInModules`. Deployers add it as `<package>#<export>` like a vendor module (see [Opt-in project modules](../../docs/development.md#opt-in-project-modules)). `node scripts/docs.mjs` checks the built-in list against the flag. Its conformance cases use `"build": ["vendor-modules"]`, the opt-in build, which adds the opt-in project modules too. List it in the Snippet build's `MODULES` if it fits there: a Snippet bundles only the modules `SID_MODULES` names. [`cmp`](cmp/README.md), [`gpp`](gpp/README.md) and [`encrypted-ip`](encrypted-ip/README.md) are three.
+A project module that most deployments don't need, or that would make every build bigger, is opt-in: `"optIn": true` and `"export"` in its `sharedidEdge` block, and not in `builtInModules`. Deployers add it as `<package>#<export>` like a vendor module (see [Opt-in project modules](../../docs/development.md#opt-in-project-modules)). `node scripts/docs.mjs` checks the built-in list against the flag. Its conformance cases use `"build": ["vendor-modules"]`, the opt-in build, which adds the opt-in project modules too. List it in the Snippet build's `MODULES` if it fits there: a Snippet bundles only the modules `SID_MODULES` names. [`cmp`](cmp/README.md), [`gpp`](gpp/README.md), [`gcm`](gcm/README.md) and [`encrypted-ip`](encrypted-ip/README.md) are four.
 
 ## Forwarding modules
 

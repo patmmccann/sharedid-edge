@@ -73,6 +73,23 @@ describe('preciseLocationDenial', () => {
     expect(preciseLocationDenial(consent({ gdprApplies: false, usPrivacy: '1YNN' }))).toBeUndefined();
     expect(preciseLocationDenial(consent({ gdprApplies: true, tcString: 'x', tcf: tcf([1]) }))).toBeUndefined();
   });
+  it('denies it with a consent module\'s userData restriction, after GPC, COPPA and US privacy and before a TC string that allows it', () => {
+    const restricted = { userData: 'gcm: ad_user_data denied' };
+    expect(preciseLocationDenial(consent({ restricted }))).toBe('gcm: ad_user_data denied');
+    expect(preciseLocationDenial(consent({ restricted, gdprApplies: true, tcString: 'x', tcf: tcf([1]) }))).toBe('gcm: ad_user_data denied');
+    expect(preciseLocationDenial(consent({ restricted, gpc: true }))).toBe('gpc');
+    expect(preciseLocationDenial(consent({ restricted, usPrivacy: '1YYN' }))).toBe('us-privacy');
+    expect(preciseLocationDenial(consent({ restricted: { vendors: 'x: y', purposes: { 7: 'x: y' } } }))).toBeUndefined();
+  });
+  it('ignores restrictions in a build without restrict hooks (NO_CONSENT_RESTRICTIONS)', () => {
+    const flags = globalThis as { __SID_NO_CONSENT_RESTRICTIONS__?: boolean };
+    flags.__SID_NO_CONSENT_RESTRICTIONS__ = true;
+    try {
+      expect(preciseLocationDenial(consent({ restricted: { userData: 'x: y' } }))).toBeUndefined();
+    } finally {
+      delete flags.__SID_NO_CONSENT_RESTRICTIONS__;
+    }
+  });
   it('denies it for a TC string in a build without the TCF decoder (NO_TCF)', () => {
     const flags = globalThis as { __SID_NO_TCF__?: boolean };
     flags.__SID_NO_TCF__ = true;

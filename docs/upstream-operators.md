@@ -130,7 +130,7 @@ So for an upstream operator with publishers in many countries, **an edge endpoin
  │  2. remove it; host := X-Forwarded-Host (one hostname, else 400)                     │
  │  3. client IP and location := the X-SID-* headers (the platform's own are the CDN's) │
  │  4. settings := SID_HOSTS["www.pub-a.example"] (not listed → 404)                    │
- │  5. consent: opt-out, GPC, COPPA, TC string, GDPR from X-SID-Country                 │
+ │  5. consent: opt-out, GPC, COPPA, USP, TC string, GDPR from X-SID-Country            │
  │  6. Set-Cookie: _pubcid=…; Domain=pub-a.example; Secure; SameSite=Lax; Max-Age=…     │
  └──────────────────────────────────────────────────────────────────────────────────────┘
                     │  200 image/gif (or /_sid/v1's JSON), Set-Cookie ×2, Cache-Control: private
@@ -512,7 +512,7 @@ While a CDN sends a secret the endpoint doesn't accept, `/_sid/*` answers `403` 
 
 The endpoint decides consent on every request, the same way for every publisher ([Consent and opt-out](consent.md)):
 
-1. **Opt-out** (`_pubcid_optout`), **Global Privacy Control** (`Sec-GPC: 1`) and **COPPA** (`coppa=1`): no ID, and existing ID cookies deleted.
+1. **Opt-out** (`_pubcid_optout`), **Global Privacy Control** (`Sec-GPC: 1`), **COPPA** (`coppa=1`) and a **US Privacy opt-out of sale** (`us_privacy` with `Y` as its third character): no ID, and existing ID cookies deleted.
 2. **A TC string** (the `euconsent-v2` cookie, or `gdpr_consent`): by default, the **publisher's** consent, from the TC string's publisher segment: Purpose 1, and consent or legitimate interest for one of Purposes 2 to 10.
 3. **No TC string:** if GDPR applies (the page says `gdpr=1`, or the visitor's country, from `X-SID-Country`, is one where GDPR applies: the EU, Iceland, Liechtenstein, Norway, the UK or Turkey, see [Consent](consent.md)), no ID; otherwise an ID.
 

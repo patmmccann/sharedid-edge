@@ -1,0 +1,19 @@
+{
+  "$schema": "../case-file.schema.json",
+  "description": "The opt-in gcm module with the id5 and intentiq vendor modules: Google Consent Mode's ad_user_data or ad_personalization denied skips a vendor module (gvlid) wherever the visitor is, even with the vendor's TCF consent, and deletes its cache cookie; nothing is sent. TC string: CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAABBgAAAAAAAAAAAAAAAAAAAAAgAAAA.eAAAAAAAAA has consent for vendor 131 (ID5), purposes 1 and 2, and Special Feature 1.",
+  "build": [
+    "vendor-modules"
+  ],
+  "config": {
+    "SID_MODULES": "gcm,id5,intentiq",
+    "SID_MODULE_CONFIG": "{\"id5\":{\"partner\":173,\"timeoutMs\":2000},\"intentiq\":{\"timeoutMs\":2000}}",
+    "SID_MODULE_TIMEOUT_MS": "3000",
+    "SID_TRUST_PROXY": "true",
+    "SID_MODULE_SECRETS": "{\"intentiq\":{\"partner\":\"conformance-token\"}}"
+  },
+  "cases": [
+    {"name":"sends nothing when Google Consent Mode denies ad_user_data, even with ID5's vendor consent, and deletes the cache","request":{"path":"/_sid/v1?gdpr=1&gdpr_consent=CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAABBgAAAAAAAAAAAAAAAAAAAAAgAAAA.eAAAAAAAAA&gcm_ad_user_data=denied","headers":{"x-forwarded-for":"203.0.114.7","cf-connecting-ip":"203.0.114.7","user-agent":"Mozilla/5.0 (conformance)","cookie":"sid_id5_173=cached"}},"expect":{"status":200,"cookies":[{"name":"sid_id5_173","value":"","maxAge":0}],"jsonIncludes":{"ext":{"modules":{"id5":{"status":"skipped","reason":"gcm: ad_user_data denied"}}}}}},
+    {"name":"sends nothing when Google Consent Mode denies ad_personalization, and deletes the cache","request":{"path":"/_sid/v1?gcm_ad_personalization=denied","headers":{"x-forwarded-for":"203.0.114.7","cf-connecting-ip":"203.0.114.7","user-agent":"Mozilla/5.0 (conformance)","cookie":"sid_id5_173=cached"}},"expect":{"status":200,"cookies":[{"name":"sid_id5_173","value":"","maxAge":0}],"jsonIncludes":{"ext":{"modules":{"id5":{"status":"skipped","reason":"gcm: ad_personalization denied"}}}}}},
+    {"name":"sends nothing when Google Consent Mode denies ad_user_data, and deletes the cache","request":{"path":"/_sid/v1?gcm_ad_user_data=denied","headers":{"x-forwarded-for":"203.0.114.7","cf-connecting-ip":"203.0.114.7","user-agent":"Mozilla/5.0 (conformance)","cookie":"sid_intentiq=%7B%22r%22%3A1%2C%22k%22%3A%22none%22%7D"}},"expect":{"status":200,"cookies":[{"name":"sid_intentiq","value":"","maxAge":0}],"jsonIncludes":{"ext":{"modules":{"intentiq":{"status":"skipped","reason":"gcm: ad_user_data denied"}}}}}}
+  ]
+}

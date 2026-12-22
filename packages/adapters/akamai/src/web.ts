@@ -93,7 +93,7 @@ function percentDecode(value: string): string {
   });
 }
 
-/** The URL standard's `URLSearchParams` (application/x-www-form-urlencoded), as far as core reads it: `get`. */
+/** The URL standard's `URLSearchParams` (application/x-www-form-urlencoded), as far as core reads it: `get` and `getAll`. */
 export class URLSearchParams {
   readonly #query: string;
 
@@ -102,13 +102,18 @@ export class URLSearchParams {
   }
 
   get(name: string): string | null {
+    return this.getAll(name)[0] ?? null;
+  }
+
+  getAll(name: string): string[] {
+    const values: string[] = [];
     for (const pair of this.#query.split('&')) {
       const equals = pair.indexOf('=');
       if (pair !== '' && percentDecode(equals < 0 ? pair : pair.slice(0, equals)) === name) {
-        return equals < 0 ? '' : percentDecode(pair.slice(equals + 1));
+        values.push(equals < 0 ? '' : percentDecode(pair.slice(equals + 1)));
       }
     }
-    return null;
+    return values;
   }
 }
 

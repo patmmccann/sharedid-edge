@@ -271,7 +271,7 @@ Call `/_sid/v1` before configuring the Google tag, and set what it returns as ev
     fetch('/_sid/v1', { credentials: 'include' }).then(response => response.json()),
     new Promise(resolve => setTimeout(resolve, 500))
   ])).catch(() => undefined).then(payload => {
-    const sharedid = payload?.sharedid;                       // absent without consent, after opt-out, with GPC or COPPA
+    const sharedid = payload?.sharedid;                       // absent without consent, after opt-out, with GPC, COPPA or a USP opt-out
     const country = payload?.ortb2?.device?.geo?.country;     // with SID_MODULES=geo: ISO 3166-1 alpha-3, such as "USA"
     if (sharedid !== undefined) gtag('set', { pubcid: sharedid });
     if (country !== undefined) gtag('set', { edge_country: country });
@@ -326,17 +326,17 @@ The two read consent from different places:
 
 | | Where it reads consent |
 | --- | --- |
-| **SharedID Edge** | The opt-out cookie (`_pubcid_optout`), `Sec-GPC: 1`, `coppa=1`, the TCF TC string (the `euconsent-v2` cookie or `gdpr_consent`), and with the opt-in modules, your CMP's own cookie ([`cmp`](../packages/modules/cmp/README.md)) and the GPP string's US sections ([`gpp`](../packages/modules/gpp/README.md)). A `us_privacy` opt-out of sale removes precise location and click IDs, not the SharedID. See [Consent and opt-out](consent.md). |
+| **SharedID Edge** | The opt-out cookie (`_pubcid_optout`), `Sec-GPC: 1`, `coppa=1`, the TCF TC string (the `euconsent-v2` cookie or `gdpr_consent`), and with the opt-in modules, your CMP's own cookie ([`cmp`](../packages/modules/cmp/README.md)), the GPP string's US sections ([`gpp`](../packages/modules/gpp/README.md)) and Google Consent Mode's denials in the `gcm_*` parameters Prebid.js's sync carries ([`gcm`](../packages/modules/gcm/README.md)). A `us_privacy` opt-out of sale removes the SharedID too, as well as precise location and click IDs. See [Consent and opt-out](consent.md). |
 | **sGTM** | Google Consent Mode, which the Google tag on the page adds to each request; the server container's Google tags adjust to it. Google: "you only need to set up consent mode in the web container" ([Consent mode with sGTM](https://developers.google.com/tag-platform/tag-manager/server-side/consent-mode)). In the event data it's the `x-ga-gcs` and `x-ga-gcd` parameters, among Google's [internal parameters](https://developers.google.com/tag-platform/tag-manager/server-side/internal-parameters), whose names "are subject to change" and whose format Google doesn't document. TCF strings are read when TCF support is enabled on the page. |
 
-Neither reads the other's signals today: SharedID Edge never sees Consent Mode, which lives in the page (a [consent provider](../spec/SPEC.md#consent-providers) for it is planned, alongside [Prebid.js issue #16159](https://github.com/prebid/Prebid.js/issues/16159)), and sGTM's Google tags don't read SharedID Edge's decision. So keep them consistent at the source:
+Neither reads the other's requests: SharedID Edge sees Consent Mode only in the `gcm_*` parameters Prebid.js or the page adds to `/_sid/*` calls, with the opt-in `gcm` module ([Google Consent Mode](consent.md)), never in Google's own hits (`gcs`, `gcd`), and sGTM's Google tags don't read SharedID Edge's decision. So keep them consistent at the source:
 
 - **One CMP drives both.** Have your CMP update Consent Mode (`gtag('consent', 'update', …)`) and write the TC string (or the cookie the `cmp` module reads) from the same choice. With TCF, a visitor who refuses storage (Purpose 1) gets no SharedID, and should get `ad_storage` and `analytics_storage` denied too.
 - **Gate the tags that send the SharedID,** not just Google's. sGTM's Google tags follow Consent Mode on their own; a tag that sends `{{SharedID}}` to another platform follows whatever consent you give it. A visitor can allow the SharedID and still deny `ad_storage`, say. Send the consent your CMP decided along with the event (an event parameter such as `ads_allowed`, set by the page from the CMP), and add it to those tags' triggers. Don't hand-parse `x-ga-gcd`: its format isn't documented.
 - **Option A follows SharedID Edge already:** `/_sid/v1` returns no `sharedid` when storage isn't allowed. Make the page call it only once the CMP has answered, with the consent parameters.
 - **Option B follows the cookie:** SharedID Edge deletes `_pubcid` when consent is withdrawn, but only on its next call; until then the browser still sends it. The variable template checks the opt-out cookie and `Sec-GPC` itself; for TCF and the rest, gate the tag.
 - **COPPA:** sGTM has no COPPA signal. On pages directed at children, call `/_sid/v1` with `coppa=1` (which deletes the ID) and don't send the SharedID from sGTM.
-- **The `reflect` keeper follows SharedID Edge's decision, not Consent Mode** ([its consent rules](../packages/modules/reflect/README.md#consent-and-opt-out)). That's another reason to let sGTM's consent-aware Google tags handle Google's cookies when you run sGTM.
+- **The `reflect` keeper follows SharedID Edge's decision**, which includes Consent Mode's `ad_storage` only with the `gcm` module and when the `/_sid/*` call carries it, and never `analytics_storage` ([its consent rules](../packages/modules/reflect/README.md#consent-and-opt-out)). That's another reason to let sGTM's consent-aware Google tags handle Google's cookies when you run sGTM.
 
 ## Sources
 

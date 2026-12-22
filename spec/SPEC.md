@@ -148,7 +148,7 @@ A forged `cookie_domain` can't reach another site: it must match the host, and a
 Storage is **not allowed** when, in this order:
 
 1. the opt-out cookie is present (reason `opt-out`);
-2. the request has `Sec-GPC: 1`, Global Privacy Control (reason `gpc`), or is subject to COPPA, signalled by the query parameter `coppa=1` as in OpenRTB `regs.coppa` (reason `coppa`);
+2. the request has `Sec-GPC: 1`, Global Privacy Control (reason `gpc`), is subject to COPPA, signalled by the query parameter `coppa=1` as in OpenRTB `regs.coppa` (reason `coppa`), or has a `us_privacy` query parameter that opts out of sale: its third character is `Y`, in either case (reason `us-privacy`). A `us_privacy` string with `N` or `-` there (`1YNY`, `1---`, `1NNN`), or too short to have a third character, changes nothing;
 3. a [consent provider](#consent-providers) denies it (reason `<module>: …`), whether or not GDPR applies and whether or not there's a TC string;
 4. there is a TC string and it doesn't give the consent below (reason `tcf: …`);
 5. GDPR applies, there is no TC string, and no consent provider grants storage (reason `tcf: GDPR applies and there is no TC string`): that counts as no consent.
@@ -157,7 +157,7 @@ Otherwise it's allowed. When storage isn't allowed, existing ID cookies are dele
 
 ### Consent providers
 
-A module MAY be a **consent provider**: it has a `consent(context)` hook that reads a consent signal core doesn't, such as a consent management platform's own cookie (the [`cmp`](modules/cmp.md) module) or the US sections of the GPP string (the [`gpp`](modules/gpp.md) module), and returns one of:
+A module MAY be a **consent provider**: it has a `consent(context)` hook that reads a consent signal core doesn't, such as a consent management platform's own cookie (the [`cmp`](modules/cmp.md) module), the US sections of the GPP string (the [`gpp`](modules/gpp.md) module) or Google Consent Mode's `ad_storage` (the [`gcm`](modules/gcm.md) module), and returns one of:
 
 - `{ consent: 'denied', reason }`: the visitor explicitly refused storage;
 - `{ consent: 'granted' }`: the visitor explicitly allowed it;
@@ -167,9 +167,24 @@ A provider MUST return nothing rather than `granted` when in doubt. The rules:
 
 - **Which providers:** those in `SID_MODULES` that have the hook, in `SID_MODULES` order, on `/v1` and `/sync` alike (whatever their `routes` and `SID_SYNC_MODULES`, so both routes decide the same way), before the storage decision and before any module runs. Not on a request with the opt-out cookie, which is denied anyway. The hook gets the request, its URL and cookies, the platform information, the consent signals core read, and the module's configuration; it is synchronous.
 - **Combining:** the first denial wins; otherwise any grant; otherwise there is no signal. A hook that throws, or returns anything else, counts as a denial with reason `<module>: error`, so a broken provider can't let an ID through; so does a denial whose reason isn't 1 to 200 printable ASCII characters, which couldn't go in a header.
-- **Precedence** (the list above): GPC, COPPA and the opt-out cookie come before any provider. A provider's denial applies everywhere, with or without GDPR and with or without a TC string, and deletes the ID cookies like any denial. A provider's grant only lifts step 5, the denial for want of a TC string where GDPR applies: it never overrides GPC, COPPA, the opt-out cookie, a TC string (valid or not) or another provider's denial. With no signal, the decision is as without providers. So a provider can only add a denial, or allow storage where the worker would otherwise deny it for lack of any signal.
+- **Precedence** (the list above): GPC, COPPA, a `us_privacy` opt-out of sale and the opt-out cookie come before any provider. A provider's denial applies everywhere, with or without GDPR and with or without a TC string, and deletes the ID cookies like any denial. A provider's grant only lifts step 5, the denial for want of a TC string where GDPR applies: it never overrides GPC, COPPA, a `us_privacy` opt-out of sale, the opt-out cookie, a TC string (valid or not) or another provider's denial. With no signal, the decision is as without providers. So a provider can only add a denial, or allow storage where the worker would otherwise deny it for lack of any signal.
 - **The reason** in `X-SharedID-Status` is the provider's, after the module's name: `denied: cmp: cookiebot: marketing`.
-- **Other consent rules are unchanged:** modules' declared `purposes` under GDPR still need publisher consent in a TC string, and [precise location](#consent) still needs a TC string's Special Feature 1 where GDPR applies.
+- **Other consent rules are unchanged:** modules' declared `purposes` under GDPR still need publisher consent in a TC string, and [precise location](#consent) still needs a TC string's Special Feature 1 where GDPR applies. A consent module restricts those with [consent restrictions](#consent-restrictions).
+
+### Consent restrictions
+
+A module MAY also restrict what's done with the visitor's data besides the SharedID, with a `restrict(context)` hook (the [`gcm`](modules/gcm.md) module does, for Google Consent Mode's `ad_user_data` and `ad_personalization`). It gets the same context as a consent provider's hook and returns nothing, or an object with any of:
+
+- `userData`, a reason: no data about the visitor is sent on. [Precise location](modules/ip.md) is left out (with this reason, after GPC, COPPA and a `us_privacy` opt-out of sale, and before any TC string), [`ua`](modules/ua.md) sends no high-entropy device data, and the [forwarding decision](#forwarding-modules) blocks, so nothing is forwarded and no [module request](#module-requests) is sent, not even anonymously.
+- `vendors`, a reason: modules with a `gvlid` don't run (see [Modules](#modules)).
+- `purposes`, a reason for each TCF purpose number: modules that declare one of those `purposes` don't run, and modules that apply a purpose to their own data follow it ([`clickid`](modules/clickid.md), Purposes 1 and 7; [`ec`](modules/ec.md), Purpose 1 for the cookie and 4 for its EID).
+
+The rules:
+
+- **Which modules:** those in `SID_MODULES` with the hook, in order, on `/v1`, `/sync` and forwarding paths, before the storage decision and before any module runs, including on a request with the opt-out cookie: restrictions don't depend on the SharedID. Synchronous.
+- **Only restricting:** a restriction applies wherever the visitor is and whatever any other signal says; nothing a module returns lifts a denial or allows anything. Restrictions don't decide storage: a module that denies storage too does it with a `consent` hook.
+- **Combining:** for each use (`userData`, `vendors`, each purpose), the first module's reason, after its name: `gcm: ad_user_data denied`. A hook that throws, or returns something other than such an object, restricts `userData` and `vendors` with reason `<module>: error`; a reason that isn't 1 to 200 printable ASCII characters becomes `error`. Modules get the result in their consent signals.
+- **Builds without such a module** MAY leave the code out; the outcome is the same, since there's nothing to restrict.
 
 ### Consent
 
@@ -180,8 +195,9 @@ A provider MUST return nothing rather than `granted` when in doubt. The rules:
 - Purpose 1 always needs consent; legitimate interest isn't a legal basis for it.
 - **Builds without the TCF decoder.** Every default build MUST decode TC strings. An implementation MAY offer a build that leaves the decoder out, for deployments that never need TCF; it MUST be explicit (never the default). Such a build MUST treat a TC string as one it can't read: it denies storage and deletes the ID cookies whatever `gdpr` says (reason `tcf: TC string not decoded (build without TCF)`), and denies precise location; it MUST NOT allow storage the default build would deny. Without a TC string, it decides as every build does (GDPR from the location stays). Conformance: `consent-no-tcf.json`, built `no-tcf`.
 - Implementations need only decode the core segment's version (must be 2), purpose consents (bits 152 to 175), purpose legitimate interests (176 to 199) and vendor consent section (from bit 213, bit field or range encoded), and the publisher TC segment's purpose consents (bits 3 to 26) and legitimate interests (27 to 50).
-- `us_privacy`, `gpp`, `gpp_sid` and `coppa` query parameters are read and passed to modules. Modules MUST treat `coppa=1` like GPC.
-- **GPP's US sections.** Core doesn't decode the GPP string; the opt-in [`gpp`](modules/gpp.md) consent provider does. For each US section (US National and the state sections, GPP section IDs 7 to 27) that `gpp_sid` lists: an opt-out of sale, sharing or targeted advertising, or a known-child field without consent, denies storage and deletes the ID cookies, exactly like GPC (reason `gpp: <section>: …`); a string it can't read for such a section denies too (fail closed); no opt-out changes nothing (it never grants). Sections `gpp_sid` doesn't list, and non-US sections, are ignored. Being a provider's denial, it can't weaken GPC, COPPA, the opt-out cookie or a TC string.
+- `us_privacy`, `gpp`, `gpp_sid` and `coppa` query parameters are read and passed to modules. Modules MUST treat `coppa=1` like GPC. A `us_privacy` opt-out of sale denies storage (above), so it also removes everything that follows the storage decision.
+- **Google Consent Mode.** Core doesn't read the `gcm_*` parameters Prebid.js sends with `pixelConsent`; without the opt-in [`gcm`](modules/gcm.md) module they're ignored. With it, `ad_storage` denied denies storage like GPC (a consent provider's denial), and `ad_user_data` and `ad_personalization` denied restrict the rest ([consent restrictions](#consent-restrictions)); `granted` never lifts anything.
+- **GPP's US sections.** Core doesn't decode the GPP string; the opt-in [`gpp`](modules/gpp.md) consent provider does. For each US section (US National and the state sections, GPP section IDs 7 to 27) that `gpp_sid` lists: an opt-out of sale, sharing or targeted advertising, or a known-child field without consent, denies storage and deletes the ID cookies, exactly like GPC (reason `gpp: <section>: …`); a string it can't read for such a section denies too (fail closed); no opt-out changes nothing (it never grants). Sections `gpp_sid` doesn't list, and non-US sections, are ignored. Being a provider's denial, it can't weaken GPC, COPPA, a `us_privacy` opt-out of sale, the opt-out cookie or a TC string.
 
 A response where storage was denied SHOULD carry `X-SharedID-Status: denied: <reason>`, and one where [`SID_SKIP_BOTS`](#skipping-bots) ruled the ID out `X-SharedID-Status: skipped: bot`. A response that set an ID SHOULD carry `X-SharedID-Source: cookie|recovery|param|minted`.
 
@@ -259,7 +275,7 @@ A module has:
 - a `name` (`^[a-z][a-z0-9-]{0,63}$`), used in `SID_MODULES` and `SID_MODULE_CONFIG`;
 - optionally `purposes` (TCF purposes it needs consent for when GDPR applies: the publisher's, or with a `gvlid` the vendor's) and `gvlid` (its IAB vendor ID, for a module acting for a TCF vendor);
 - optionally `routes`, the routes it runs on: a non-empty list of `v1` and `sync` without repeats, defaulting to `v1` only (see [Modules on `/sync`](#modules-on-sync));
-- optionally a `consent(context)` hook, which makes it a [consent provider](#consent-providers);
+- optionally a `consent(context)` hook, which makes it a [consent provider](#consent-providers), and a `restrict(context)` hook, which gives [consent restrictions](#consent-restrictions);
 - optionally `forwarding`, which makes it a [forwarding module](#forwarding-modules);
 - optionally `fetching`, the hosts its `run` may send requests to (see [Module requests](#module-requests));
 - a `run(context)` function returning `{ eids?, ortb2?, eip?, cookies?, traffic?, noStore?, stale? }` or nothing (`eip`: see [Payload v1](#payload-v1); `traffic`: see [Traffic signal](#traffic-signal); `noStore`: see [Modules on `/sync`](#modules-on-sync); `stale`: see [Scheduled data updates](#scheduled-data-updates)).
@@ -268,7 +284,7 @@ The context has the request, its URL and cookies, the route it runs on (`route`:
 
 The module's configuration and secrets are read-only, all the way down: implementations MUST NOT let a module change them, since they last as long as the worker's configuration does and a change would carry into later requests. A module that tries (in the TypeScript implementation, a write to a frozen object, which throws) fails like any other module error: it's reported as `error` and left out. A worker may answer many requests, from different visitors, with the same modules (a cached handler, or a sandbox reused across requests), so a module MUST NOT keep anything derived from a request (addresses, cookies, consent, IDs, headers, location) beyond that request.
 
-The context also has the worker's **storage decision** for the request, `storage`: `{ allowed: true }`, or `{ allowed: false, reason }` with the same reason as `X-SharedID-Status` (`opt-out`, `gpc`, `coppa`, a consent provider's `<module>: …` or `tcf: …`; see [Opt-out and consent](#opt-out-and-consent)). A module that stores or extends an identifier SHOULD do so only when `storage.allowed` is true.
+The context also has the worker's **storage decision** for the request, `storage`: `{ allowed: true }`, or `{ allowed: false, reason }` with the same reason as `X-SharedID-Status` (`opt-out`, `gpc`, `coppa`, `us-privacy`, a consent provider's `<module>: …` or `tcf: …`; see [Opt-out and consent](#opt-out-and-consent)). A module that stores or extends an identifier SHOULD do so only when `storage.allowed` is true.
 
 A module's `cookies` are set on the response (of `/v1`, or `/sync`) with `Path=/`, `SameSite=Lax`, `Secure` as for the ID cookies (above), the module's `Domain` (else `SID_COOKIE_DOMAIN`; none when the module marks the cookie host-only; for `auto`, [the request's](#cookie-domain-auto)), `Max-Age` (0 deletes) and `HttpOnly` as given. A module MUST NOT set the worker's own cookie names; a malformed or reserved cookie makes the module an `error`, and none of its output is used. A module that returns only cookies reports `empty`.
 
@@ -277,6 +293,7 @@ A module that sets cookies SHOULD also declare the deletions for opt-out. `{base
 Modules work only from what the worker has, and make no network calls of their own; a [forwarding module](#forwarding-modules) passes requests on to its declared hosts, and a module with `fetching` sends requests to its declared hosts from `run` ([Module requests](#module-requests)), both through the implementation. The worker:
 
 - on `/v1`, runs the modules listed in `SID_MODULES`, in order, reporting unknown names, and modules whose `routes` leave out `v1`, as `skipped`;
+- wherever the visitor is, skips a module that a [consent restriction](#consent-restrictions) rules out: one with a `gvlid` when `vendors` is restricted, then any module declaring a restricted purpose (in the order of its `purposes`), with the restriction's reason;
 - when GDPR applies, skips a module without a `gvlid` whose `purposes` don't all have consent in the publisher TC segment (reason `tcf: no publisher consent for purpose <n>`); and a module with a `gvlid` (acting for that TCF vendor) unless there's a TC string (`tcf: GDPR applies and there is no TC string`) that can be read (`tcf: invalid TC string`, or the no-TCF build's reason), its core segment's vendor consents include the `gvlid` (`tcf: no consent for vendor <id>`), and its core segment's purpose consents include each of the module's `purposes` (`tcf: no vendor consent for purpose <n>`);
 - stops waiting for a module after `SID_MODULE_TIMEOUT_MS`;
 - isolates failures: a module that throws or times out is reported and left out, and the rest of the payload is returned.
@@ -358,11 +375,12 @@ A module MAY **forward**: own paths on the site and answer the requests under th
 1. the opt-out cookie is present: blocked (reason `opt-out`);
 2. COPPA (`coppa=1`): blocked (`coppa`);
 3. a [consent provider](#consent-providers) denies: blocked (`<module>: …`);
-4. there's a TC string that is invalid, or isn't decoded (a build without TCF): blocked (`tcf: …`, as for storage);
-5. GDPR applies and there's no TC string: blocked (`tcf: GDPR applies and there is no TC string`); a consent provider's grant doesn't lift this, since the request goes to another party;
-6. GDPR applies and the module's consent rule for running (see [Modules](#modules): its `purposes` in the publisher TC segment, or with a `gvlid` the vendor's consent and its `purposes` in the core segment) isn't met: blocked (the reasons modules get on `/v1`);
-7. Global Privacy Control (`Sec-GPC: 1`): blocked (`gpc`), unless the module's `anonymousOnGpc(config)` is true, when it's forwarded **anonymously**;
-8. otherwise forwarded.
+4. a [consent restriction](#consent-restrictions) restricts `userData`: blocked (its reason), even where GPC would forward anonymously;
+5. there's a TC string that is invalid, or isn't decoded (a build without TCF): blocked (`tcf: …`, as for storage);
+6. GDPR applies and there's no TC string: blocked (`tcf: GDPR applies and there is no TC string`); a consent provider's grant doesn't lift this, since the request goes to another party;
+7. a [consent restriction](#consent-restrictions) rules the module out (`vendors`, or one of its `purposes`), or GDPR applies and the module's consent rule for running (see [Modules](#modules): its `purposes` in the publisher TC segment, or with a `gvlid` the vendor's consent and its `purposes` in the core segment) isn't met: blocked (the reasons modules get on `/v1`);
+8. Global Privacy Control (`Sec-GPC: 1`): blocked (`gpc`), unless the module's `anonymousOnGpc(config)` is true, when it's forwarded **anonymously**;
+9. otherwise forwarded.
 
 **Outbound requests** go only through the implementation (`context.forward`), which MUST refuse, without sending anything:
 
@@ -401,6 +419,7 @@ Each module's behaviour is specified in its own file under [`modules/`](modules)
   - [The `clickid` module](modules/clickid.md)
   - [The `cmp` module](modules/cmp.md)
   - [The `encrypted-ip` module](modules/encrypted-ip.md)
+  - [The `gcm` module](modules/gcm.md)
   - [The `geo` module](modules/geo.md)
   - [The `gpp` module](modules/gpp.md)
   - [The `ip` module](modules/ip.md)
