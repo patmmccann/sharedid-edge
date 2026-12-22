@@ -64,16 +64,6 @@
       }
     },
     {
-      "name": "sends nothing when Google Consent Mode denies ad_user_data, even with ID5's vendor consent, and deletes the cache",
-      "request": { "path": "/_sid/v1?gdpr=1&gdpr_consent=CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAABBgAAAAAAAAAAAAAAAAAAAAAgAAAA.eAAAAAAAAA&gcm_ad_user_data=denied", "headers": { "x-forwarded-for": "203.0.114.7", "cf-connecting-ip": "203.0.114.7", "user-agent": "Mozilla/5.0 (conformance)", "cookie": "sid_id5_173=cached" } },
-      "expect": { "status": 200, "cookies": [{ "name": "sid_id5_173", "value": "", "maxAge": 0 }], "jsonIncludes": { "ext": { "modules": { "id5": { "status": "skipped", "reason": "gcm: ad_user_data denied" } } } } }
-    },
-    {
-      "name": "sends nothing when Google Consent Mode denies ad_personalization, and deletes the cache",
-      "request": { "path": "/_sid/v1?gcm_ad_personalization=denied", "headers": { "x-forwarded-for": "203.0.114.7", "cf-connecting-ip": "203.0.114.7", "user-agent": "Mozilla/5.0 (conformance)", "cookie": "sid_id5_173=cached" } },
-      "expect": { "status": 200, "cookies": [{ "name": "sid_id5_173", "value": "", "maxAge": 0 }], "jsonIncludes": { "ext": { "modules": { "id5": { "status": "skipped", "reason": "gcm: ad_personalization denied" } } } } }
-    },
-    {
       "name": "sends nothing for a COPPA request",
       "request": { "path": "/_sid/v1?coppa=1", "headers": { "x-forwarded-for": "203.0.114.7", "cf-connecting-ip": "203.0.114.7", "user-agent": "Mozilla/5.0 (conformance)" } },
       "expect": { "status": 200, "noCookies": true, "jsonIncludes": { "eids": [], "ext": { "modules": { "id5": { "status": "empty" } } } } }

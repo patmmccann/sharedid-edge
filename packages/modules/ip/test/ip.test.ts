@@ -66,7 +66,6 @@ describe('omissionReason', () => {
     gppSid: undefined,
     gpc: false,
     coppa: false,
-    gcm: {},
     ...overrides
   });
 
@@ -138,7 +137,7 @@ describe('isRoutableIp and routableClientAddress', () => {
     }
   });
   it('gives the client address in deviceFields\' shape when it is routable and consent allows it', () => {
-    const consent: ConsentContext = { gdprApplies: false, tcString: undefined, tcf: undefined, usPrivacy: undefined, gppString: undefined, gppSid: undefined, gpc: false, coppa: false, gcm: {} };
+    const consent: ConsentContext = { gdprApplies: false, tcString: undefined, tcf: undefined, usPrivacy: undefined, gppString: undefined, gppSid: undefined, gpc: false, coppa: false };
     expect(routableClientAddress({ clientIp: '203.0.114.7' }, consent)).toEqual({ ip: '203.0.114.7' });
     expect(routableClientAddress({ clientIp: '2a00:1450:4001:80b::200e' }, consent)).toEqual({ ipv6: '2a00:1450:4001:80b::200e' });
     expect(routableClientAddress({ clientIp: '10.1.2.3' }, consent)).toBeUndefined();

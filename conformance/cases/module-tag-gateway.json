@@ -75,16 +75,6 @@
       "expect": {"status":204,"headers":{"cache-control":"no-store","x-sharedid-forwarding":"blocked: gpc"},"bodyLength":0,"noCookies":true}
     },
     {
-      "name": "forwards nothing when Google Consent Mode denies ad_user_data",
-      "request": {"path":"/metrics/g/collect?v=2&tid=G-12345&en=page_view&gcm_ad_user_data=denied","headers":{"x-forwarded-for":"192.0.2.77","cf-connecting-ip":"192.0.2.77","cf-ipcountry":"US","cf-region-code":"CA","cf-ipcity":"Mountain View","cf-iplatitude":"37.4","cf-iplongitude":"-122.1"}},
-      "expect": {"status":204,"headers":{"cache-control":"no-store","x-sharedid-forwarding":"blocked: gcm: ad_user_data denied"},"bodyLength":0,"noCookies":true}
-    },
-    {
-      "name": "forwards nothing when Google Consent Mode denies ad_storage (TCF Purpose 1's counterpart)",
-      "request": {"path":"/metrics/g/collect?v=2&tid=G-12345&en=page_view&gcm_ad_storage=denied","headers":{"x-forwarded-for":"192.0.2.77","cf-connecting-ip":"192.0.2.77","cf-ipcountry":"US","cf-region-code":"CA","cf-ipcity":"Mountain View","cf-iplatitude":"37.4","cf-iplongitude":"-122.1"}},
-      "expect": {"status":204,"headers":{"cache-control":"no-store","x-sharedid-forwarding":"blocked: gcm: ad_storage denied"},"bodyLength":0,"noCookies":true}
-    },
-    {
       "name": "serves an empty script with Global Privacy Control",
       "request": {"path":"/metrics/?id=G-12345","headers":{"x-forwarded-for":"192.0.2.77","cf-connecting-ip":"192.0.2.77","cf-ipcountry":"US","cf-region-code":"CA","cf-ipcity":"Mountain View","cf-iplatitude":"37.4","cf-iplongitude":"-122.1","sec-fetch-dest":"script","sec-gpc":"1"}},
       "expect": {"status":200,"headers":{"content-type":"text/javascript; charset=utf-8","cache-control":"no-store","x-sharedid-forwarding":"blocked: gpc"},"bodyLength":0,"noCookies":true}

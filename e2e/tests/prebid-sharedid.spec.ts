@@ -344,7 +344,8 @@ for (const [scenario, gppString, gppSid] of [
 // consentManagementGcm reads them, and pixelConsent sends each signal to pixelUrl as gcm_<signal>. The page also has a
 // TCF CMP saying GDPR doesn't apply (?consent=notApplicable, so the sync starts with gdpr=0): with a consentManagement
 // holding only gcm, the bundle's consentManagementTcf takes the whole object for its own legacy configuration and waits
-// for a TCF CMP.
+// for a TCF CMP. The endpoint's opt-in gcm module reads the signals; the live deployments don't build it, so the tests
+// of what it decides run locally only.
 const GCM_PARAMS = (adStorage: string, adUserData: string): [string, string][] => [
   ['gdpr', '0'], ['gcm_ad_storage', adStorage], ['gcm_analytics_storage', 'granted'], ['gcm_ad_user_data', adUserData], ['gcm_ad_personalization', 'granted']
 ];
@@ -359,7 +360,7 @@ test('with pixelConsent and Google Consent Mode granted, the sync carries each g
 });
 
 test('with Google Consent Mode denying ad_user_data, the ID is set, but nothing goes to ID5 and the panel says Consent Mode ruled it out', async ({ page, context, sid }) => {
-  test.skip(!ID5, NO_ID5);
+  test.skip(LIVE, 'the live deployments don\'t build the opt-in gcm module');
   const { payload } = await visitWithWorker(page, '/?consent=notApplicable&gcm=adUserDataDenied&checks=1');
   expect(syncParams(await onlySync(sid)).slice(1)).toEqual(GCM_PARAMS('granted', 'denied'));
   expect((await cookie(context, '_pubcid_sv'))?.value).toMatch(/^[0-9a-f-]{36}$/);
@@ -372,6 +373,7 @@ test('with Google Consent Mode denying ad_user_data, the ID is set, but nothing 
 });
 
 test('with Google Consent Mode denying ad_storage, Prebid.js doesn\'t sync, and a page\'s own /_sid/v1 call with it deletes the ID cookies', async ({ page, context, sid }) => {
+  test.skip(LIVE, 'the live deployments don\'t build the opt-in gcm module');
   // An earlier visit, before the denial, leaves the ID cookies.
   await visit(page, '/?consent=notApplicable&gcm=granted');
   expect((await cookie(context, '_pubcid_sv'))?.httpOnly).toBe(true);

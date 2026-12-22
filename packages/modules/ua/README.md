@@ -277,7 +277,7 @@ Device data isn't personal on its own, but high-entropy hints and models add to 
 **High-entropy fields** (full versions, `sua.platform.version`, `sua.architecture`, `sua.bitness`, `sua.model`, `osv`, `model`, and `ua`) are left out, and `sua.source` is then `1` (or `3`), when any of these apply:
 - the visitor sends Global Privacy Control (`Sec-GPC: 1`), or the request has `coppa=1`;
 - a `us_privacy` string opts out of sale (third character `Y`);
-- Google Consent Mode's `ad_user_data` denied (`gcm_ad_user_data=denied`, [Consent Mode](../../../docs/consent.md));
+- Google Consent Mode's `ad_user_data` denied (`gcm_ad_user_data=denied`), with the opt-in [`gcm`](../gcm/README.md) module;
 - a TCF TC string is invalid;
 - GDPR applies (`gdpr=1`, or a visitor in the EU, the rest of the EEA, the UK or Turkey) and there's no TC string.
 

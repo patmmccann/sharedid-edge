@@ -40,8 +40,11 @@ const MODULES = {
   clickid: ['@sharedid-edge/module-clickid', 'clickIdModule'],
   cmp: ['@sharedid-edge/module-cmp', 'cmpModule'],
   gpp: ['@sharedid-edge/module-gpp', 'gppModule'],
+  gcm: ['@sharedid-edge/module-gcm', 'gcmModule'],
   'tag-gateway': ['@sharedid-edge/module-tag-gateway', 'tagGatewayModule']
 };
+/** Conformance case files whose modules don't fit in a Snippet with the TCF decoder: the gcm module with ua or tag-gateway. */
+const OVER_LIMIT = new Set(['module-gcm-ua.json', 'module-gcm-tag-gateway.json']);
 /** Settings a Snippet refuses (secrets, trusted upstream): case files with them aren't Snippet configurations. */
 const NOT_SNIPPET = /^SID_(MODULE_SECRETS|UPSTREAM_|CLIENT_IP_HEADER$|LOCATION_HEADERS$)/;
 
@@ -51,11 +54,6 @@ const reflect = (cookies, keeper) => ({ reflect: { cookies, ...(keeper === undef
  * modules. Between them, each feature the Snippet build can leave out (build-snippet.mjs's `unused`) is both used and
  * unused.
  */
-/**
- * Configurations in CONFIGS built --no-tcf: all three consent-hook modules with reflect are over the limit with the TCF
- * decoder, and a site whose consent comes from its CMP's own cookie and GPP is the one --no-tcf is for.
- */
-const NO_TCF = new Set(['gpp (a consent provider) after cmp, and reflect']);
 const CONFIGS = {
   'example (reflect, a restore cookie in the keeper)': { SID_COOKIE_DOMAIN: 'host-only', SID_MODULES: 'reflect', SID_MODULE_CONFIG: reflect([{ name: 'uid1', maxAgeDays: 365, restore: true }]) },
   'reflect: per-cookie backups, prefer backup and older, opt-out': {
@@ -286,6 +284,8 @@ try {
     const config = { SID_COOKIE_DOMAIN: 'host-only', ...file.config };
     // Bowser alone is over the Snippet's size limit.
     if (file.build.includes('bowser')) continue;
+    // A consent module with ua or tag-gateway is over it too (as gpp is), so the Worker takes those.
+    if (OVER_LIMIT.has(file.file)) continue;
     const env = asEnv(config);
     if (modulesOf(env).some(m => m === undefined)) continue;
     // A configuration that makes a module an error on every request in the Worker fails the Snippet build (section 3).
@@ -295,9 +295,9 @@ try {
   }
   check(files >= 20, `at least 20 conformance case files run against both (${String(files)})`);
 
-  // 2. The configurations above, with every request, on each host for SID_HOSTS; those in NO_TCF built --no-tcf.
+  // 2. The configurations above, with every request, on each host for SID_HOSTS.
   for (const [label, config] of Object.entries(CONFIGS)) {
-    await compare(label, config, REQUESTS, config.SID_HOSTS === undefined ? ['127.0.0.1'] : ['127.0.0.1', 'localhost', 'other.example'], { noTcf: NO_TCF.has(label) });
+    await compare(label, config, REQUESTS, config.SID_HOSTS === undefined ? ['127.0.0.1'] : ['127.0.0.1', 'localhost', 'other.example']);
   }
 
   // 3. Invalid configurations fail the Snippet build, with the Worker's message.

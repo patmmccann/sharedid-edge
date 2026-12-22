@@ -320,7 +320,7 @@ const NO_X25519 = "the runtime's Web Crypto has no X25519, which HPKE needs";
  * with that, except the ones that expect it.
  */
 const NO_FORWARDING = "the adapter doesn't support forwarding modules, and refuses one in SID_MODULES";
-const FORWARDING_FILES = ['module-tag-gateway.json', 'module-tag-gateway-gpc-anonymous.json', 'module-tag-gateway-invalid-config.json', 'module-tag-gateway-dot-segment.json', 'module-id5.json', 'module-intentiq.json'];
+const FORWARDING_FILES = ['module-tag-gateway.json', 'module-tag-gateway-gpc-anonymous.json', 'module-tag-gateway-invalid-config.json', 'module-tag-gateway-dot-segment.json', 'module-id5.json', 'module-intentiq.json', 'module-gcm-tag-gateway.json', 'module-gcm-vendors.json'];
 const BASE_PATH_ROUTE = "the platform routes only the base path to the function, and answers the module's own paths with its 404";
 function forwardingFiles(reason: string, routesBasePathOnly = false): [string, Refusal][] {
   if (!routesBasePathOnly) return refused(reason, FORWARDING_FILES);
@@ -430,9 +430,9 @@ const LIMITATIONS: Readonly<Partial<Record<TargetName, Limitations>>> = {
     ...limited('module-ip.json', EMULATOR_IP, [
       'adds an IPv4 client address as device.ip',
       'adds an IPv6 client address as device.ipv6, in RFC 5952 form',
-      'sends the full address with opt-in to precise geolocation',
-      'sends the address when Google Consent Mode denies only ad_storage, analytics_storage or ad_personalization'
+      'sends the full address with opt-in to precise geolocation'
     ]),
+    ...limited('module-gcm-ip.json', EMULATOR_IP, ['sends the address when Google Consent Mode denies only ad_storage, analytics_storage or ad_personalization']),
     ...limited('module-ec.json', EMULATOR_EC, [
       'mints ts-ec from an IPv4 address',
       "mints ts-ec from an IPv6 address's /64",

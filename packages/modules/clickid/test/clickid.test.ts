@@ -1,7 +1,8 @@
-import { createHandler, resolveConfig, type PayloadV1, type SharedIdEdgeHandler } from '@sharedid-edge/core';
+import { createHandler, readConsent, resolveConfig, type PayloadV1, type SharedIdEdgeHandler } from '@sharedid-edge/core';
 import { DEFAULT_KEEPER_COOKIE, RESERVED_COOKIE_NAMES as REFLECT_RESERVED } from '@sharedid-edge/module-reflect';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  clickIdDenial,
   clickIdFrom,
   clickIdModule,
   clickIdModuleConfig,
@@ -349,6 +350,18 @@ describe('storing click IDs', () => {
 });
 
 describe('consent', () => {
+  it('denies on a consent module\'s restriction on Purpose 1 or 7, even with publisher consent, after the storage decision and US privacy', () => {
+    const consent = (query: string): ReturnType<typeof readConsent> => readConsent(new URL(`https://www.example.com/_sid/v1?${query}`), new Headers(), new Map(), {});
+    const allowed = { allowed: true } as const;
+    const restricted = { purposes: { 7: 'gcm: ad_user_data denied' } };
+    expect(clickIdDenial(allowed, { ...consent(''), restricted }, new Map())).toBe('gcm: ad_user_data denied');
+    expect(clickIdDenial(allowed, { ...consent(`gdpr=1&gdpr_consent=${TC_PUBLISHER_1_7}`), restricted }, new Map())).toBe('gcm: ad_user_data denied');
+    expect(clickIdDenial(allowed, { ...consent(''), restricted: { purposes: { 1: 'x: y' } } }, new Map())).toBe('x: y');
+    expect(clickIdDenial({ allowed: false, reason: 'gcm: ad_storage denied' }, { ...consent(''), restricted }, new Map())).toBe('gcm: ad_storage denied');
+    expect(clickIdDenial(allowed, { ...consent('us_privacy=1YYN'), restricted }, new Map())).toBe('us-privacy');
+    expect(clickIdDenial(allowed, { ...consent(''), restricted: { userData: 'x: y', vendors: 'x: y', purposes: { 3: 'x: y', 4: 'x: y' } } }, new Map())).toBeUndefined();
+  });
+
   const landing = v1(`https://www.example.com/?gclid=${GCLID}`);
   const stored = `_sid_gclid=1760000000.old; _sid_fbclid=1760000000.old2; _sid_ttclid=x`;
   const deletions = [
@@ -368,9 +381,7 @@ describe('consent', () => {
     ['a TC string without Purpose 7', { path: `${landing}&gdpr=1&gdpr_consent=${TC_PUBLISHER_1_2}`, cookie: stored }],
     ['a TC string without Purpose 7, whatever gdpr says', { path: `${landing}&gdpr_consent=${TC_PUBLISHER_1_2}`, cookie: stored }],
     ['an invalid TC string', { path: `${landing}&gdpr=1&gdpr_consent=nonsense`, cookie: stored }],
-    ['the EU, by location, without a TC string', { path: landing, cookie: stored, headers: { 'X-EU': '1' } }],
-    ['Google Consent Mode ad_storage denied', { path: `${landing}&gcm_ad_storage=denied`, cookie: stored }],
-    ['Google Consent Mode ad_user_data denied, even with Purposes 1 and 7', { path: `${landing}&gdpr=1&gdpr_consent=${TC_PUBLISHER_1_7}&gcm_ad_user_data=denied`, cookie: stored }]
+    ['the EU, by location, without a TC string', { path: landing, cookie: stored, headers: { 'X-EU': '1' } }]
   ])('stores nothing and deletes existing click IDs with %s', async (_, call) => {
     const eu = call.headers?.['X-EU'] === '1';
     const response = await handler()(request(call), eu ? { isEU: true } : {});
@@ -392,8 +403,7 @@ describe('consent', () => {
     ['publisher consent for Purposes 1 and 7', `&gdpr=1&gdpr_consent=${TC_PUBLISHER_1_7}`],
     ['GDPR not applying', '&gdpr=0'],
     ['us_privacy without an opt-out of sale', '&us_privacy=1YNN'],
-    ['us_privacy not applying', '&us_privacy=1---'],
-    ['Google Consent Mode granted, or denying only analytics_storage or ad_personalization', '&gcm_ad_storage=granted&gcm_ad_user_data=granted&gcm_analytics_storage=denied&gcm_ad_personalization=denied']
+    ['us_privacy not applying', '&us_privacy=1---']
   ])('stores with %s', async (_, query) => {
     const response = await handler()(request({ path: `${landing}${query}` }));
     expect(pairs(response)).toEqual([`_sid_gclid=${String(NOW_SECONDS)}.${GCLID}`]);

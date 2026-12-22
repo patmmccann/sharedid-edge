@@ -2,12 +2,15 @@
 // Type-checked against the packed package by scripts/consumer-types.mjs.
 import {
   storageDecision,
+  consentRestrictions,
   consentSignal,
   ModuleRegistry,
   readConsent,
   storageDecisionWith,
   type ConsentHookContext,
+  type ConsentRestrictions,
   type ConsentSignal,
+  type RestrictionReason,
   booleanFromEnv,
   cachedByEnv,
   clientIpFromHeader,
@@ -48,13 +51,6 @@ import {
   type ParsedIp,
   mergeTraffic,
   preciseLocationDenial,
-  GCM_SIGNALS,
-  gcmDenial,
-  type GcmDenial,
-  type GcmSignal,
-  type GoogleConsentMode,
-  userDataDenial,
-  type UserDataDenial,
   publicOriginFromEnv,
   resolveConfig,
   cookieValues,
@@ -107,12 +103,6 @@ const geo: EdgeModule = defineModule({
       if (reason === '') return undefined;
     }
     const denial: PreciseLocationDenial | undefined = preciseLocationDenial(context.consent);
-    // Google Consent Mode: only a denied signal restricts.
-    const gcm: GoogleConsentMode = context.consent.gcm;
-    const signals: readonly GcmSignal[] = GCM_SIGNALS;
-    const gcmReason: GcmDenial | undefined = gcmDenial(context.consent, 'ad_user_data', 'ad_personalization');
-    const userData: UserDataDenial | undefined = userDataDenial(context.consent);
-    if (gcmReason !== undefined || userData !== undefined || gcm.ad_storage === 'denied' || signals.length === 0) return undefined;
     const lat: number | undefined = denial === undefined ? context.platform.latitude : undefined;
     return country === undefined ? undefined : { ortb2: { device: { geo: { country, ...(lat === undefined ? {} : { lat }) } } } };
   }
@@ -248,6 +238,17 @@ export const decided: StorageDecision = storageDecisionWith(config, consent, sig
 export const withoutProviders: StorageDecision = storageDecision(config, consent);
 // @ts-expect-error - a signal is granted or denied, nothing else
 export const maybe: ConsentSignal = { consent: 'maybe' };
+
+// A consent module's restrictions (a module's restrict hook), as core collects them.
+export const restricting: EdgeModule = defineModule({
+  name: 'restricting',
+  restrict: ({ url }: ConsentHookContext): ConsentRestrictions | undefined => (url.searchParams.has('nodata') ? { userData: 'no data', vendors: 'no data', purposes: { 7: 'no data' } } : undefined),
+  run: () => undefined
+});
+export const restricted: ConsentRestrictions | undefined = consentRestrictions(new ModuleRegistry([restricting]), config, { request: new Request('https://www.example.com/'), url: new URL('https://www.example.com/'), platform: {}, consent, cookies: new Map() });
+export const restrictionReason: RestrictionReason = 'restricting: no data';
+// @ts-expect-error - purposes are reasons by purpose number
+export const badRestrictions: ConsentRestrictions = { purposes: { 7: true } };
 
 // The rate limiter an adapter wires to its platform's counter (sync or async), and the request limits.
 const limiter: RateLimiter = (request: RateLimitRequest) => request.route === 'v1' || request.clientIp !== undefined || request.host === '';

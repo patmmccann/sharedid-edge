@@ -1,10 +1,10 @@
 import { AUTO_COOKIE_DOMAIN, DEFAULT_CONFIG, type SharedIdEdgeConfig } from './config.js';
 import { HOSTNAME, hostKey } from './hosts.js';
-import { readConsent, storageDecision, storageDecisionWith, unreadableTcString, type ConsentContext, type ConsentSignal, type StorageDecision } from './consent.js';
+import { readConsent, storageDecision, storageDecisionWith, unreadableTcString, type ConsentContext, type ConsentSignal, type RestrictionsFlag, type StorageDecision } from './consent.js';
 import { cookieValues, parseCookies, serializeCookie, type CookieOptions } from './cookies.js';
 import { checkFetching, forwardDecision, forwardedResponse, forwarder, MAX_FORWARD_BODY_BYTES, moduleFetchLimitMs, ownedPaths, ownerOf, type ForwardDecision, type ForwardFetch, type ModuleFetch, type OwnedPath, type OwnedPaths } from './forwarding.js';
 import { idFromSyncParam, isValidId, mintId } from './id.js';
-import { consentDenial, consentSignal, deepMerge, ModuleRegistry, optOutCookies, runModules, type EdgeModule, type ModuleCookie, type ModuleRunOutput } from './modules.js';
+import { consentDenial, consentRestrictions, consentSignal, deepMerge, ModuleRegistry, optOutCookies, runModules, type EdgeModule, type ModuleCookie, type ModuleRunOutput } from './modules.js';
 import { trimEnd } from './text.js';
 import { mergeTraffic, skipsBot, trafficReport, type TrafficEntry, type TrafficSignal } from './traffic.js';
 import type { Eid, PayloadV1, PlatformInfo } from './types.js';
@@ -308,10 +308,16 @@ function tooLarge(request: Request, url: URL, cookieHeader: string | null): Resp
 /**
  * A request's consent signals, whether the browser opted out, and the consent providers' signal (modules' `consent`
  * hooks), which they give first. Not asked on opt-out, which is denied anyway; a build whose modules have no hook
- * leaves them out (see NO_CONSENT_HOOKS in modules.ts).
+ * leaves them out (see NO_CONSENT_HOOKS in modules.ts). Consent modules' restrictions (`restrict` hooks) join the
+ * consent signals, opt-out or not; builds without such a module leave them out (NO_CONSENT_RESTRICTIONS in consent.ts).
  */
 function privacySignals(request: Request, url: URL, platform: PlatformInfo, cookies: ReadonlyMap<string, string>, config: SharedIdEdgeConfig, registry: ModuleRegistry): { readonly consent: ConsentContext; readonly optedOut: boolean; readonly signal: ConsentSignal | undefined } {
-  const consent = readConsent(url, request.headers, cookies, platform);
+  let consent = readConsent(url, request.headers, cookies, platform);
+  // In an if, not a conditional expression, so the whole step compiles away with NO_CONSENT_RESTRICTIONS.
+  if ((globalThis as RestrictionsFlag).__SID_NO_CONSENT_RESTRICTIONS__ !== true) {
+    const restricted = consentRestrictions(registry, config, { request, url, platform, consent, cookies });
+    if (restricted !== undefined) consent = { ...consent, restricted };
+  }
   const optedOut = cookies.has(config.optOutCookieName);
   const signal = optedOut || (globalThis as SnippetFlags).__SID_NO_CONSENT_HOOKS__ === true ? undefined : consentSignal(registry, config, { request, url, platform, consent, cookies });
   return { consent, optedOut, signal };

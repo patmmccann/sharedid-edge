@@ -127,10 +127,9 @@ function plaintextAddress(clientIp: string | undefined): string | undefined {
 
 /**
  * Whether the encrypted address must be left out, for every recipient: the `ip` module's rules (core's
- * `preciseLocationDenial`: GPC, COPPA, a US privacy opt-out, Google Consent Mode's `ad_user_data` denied, a TC string
- * without Special Feature 1, GDPR without a TC string), and also every storage denial that isn't TCF's own: the opt-out
- * cookie, Consent Mode's `ad_storage` denied, and a consent provider's refusal (`cmp`, `gpp`). Under TCF, Special
- * Feature 1 decides, as it does for the plain address.
+ * `preciseLocationDenial`: GPC, COPPA, a US privacy opt-out, a TC string without Special Feature 1, GDPR without a TC
+ * string), and also every storage denial that isn't TCF's own: the opt-out cookie, and a consent provider's refusal
+ * (`cmp`, `gpp`). Under TCF, Special Feature 1 decides, as it does for the plain address.
  */
 export function encryptedIpDenied(context: Pick<ModuleContext, 'consent' | 'storage'>): boolean {
   const { storage } = context;

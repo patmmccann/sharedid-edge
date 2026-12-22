@@ -98,16 +98,6 @@
       "expect": { "status": 200, "cookies": [{ "name": "ts-ec", "value": "", "maxAge": 0 }], "onlyListedCookies": true }
     },
     {
-      "name": "deletes ts-ec when Google Consent Mode denies ad_storage",
-      "request": { "path": "/_sid/v1?gcm_ad_storage=denied", "headers": { "x-forwarded-for": "192.0.2.77", "cf-connecting-ip": "192.0.2.77", "cookie": "ts-ec=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.Ab12z9" } },
-      "expect": { "status": 200, "cookies": [{ "name": "ts-ec", "value": "", "maxAge": 0, "domain": ".example.com", "httpOnly": true }], "onlyListedCookies": true }
-    },
-    {
-      "name": "keeps ts-ec but returns no EID when Google Consent Mode denies ad_personalization",
-      "request": { "path": "/_sid/v1?gcm_ad_personalization=denied", "headers": { "x-forwarded-for": "192.0.2.77", "cf-connecting-ip": "192.0.2.77", "cookie": "ts-ec=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.Ab12z9" } },
-      "expect": { "status": 200, "jsonIncludes": { "ext": { "modules": { "ec": { "status": "empty" } } } }, "jsonAbsent": ["ortb2.user"] }
-    },
-    {
       "name": "sets nothing and deletes nothing when GDPR applies without a TC string",
       "request": { "path": "/_sid/v1?gdpr=1", "headers": { "x-forwarded-for": "192.0.2.77", "cf-connecting-ip": "192.0.2.77", "cookie": "ts-ec=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.Ab12z9" } },
       "expect": { "status": 200, "noCookies": true, "jsonIncludes": { "ext": { "modules": { "ec": { "status": "empty" } } } } }

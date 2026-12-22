@@ -29,9 +29,6 @@ import {
   withPublicOrigin,
   storageDecision,
   storageDecisionWith,
-  GCM_SIGNALS,
-  gcmDenial,
-  preciseLocationDenial,
   type SharedIdEdgeConfig,
   type StorageDecision, settingsFromEnv, trustedUpstreamFromEnv } from '../src/index.js';
 import { publisherTc, tcString } from './helpers.js';
@@ -430,76 +427,6 @@ describe('storageDecision', () => {
     it('keeps GPC and COPPA as the reason before a denial', () => {
       expect(storageDecisionWith(publisherMode, consent('', { gpc: true }), refused)).toEqual(denied('gpc'));
       expect(storageDecisionWith(publisherMode, consent('coppa=1'), refused)).toEqual(denied('coppa'));
-    });
-  });
-
-  describe('with Google Consent Mode', () => {
-    const granted = { consent: 'granted' } as const;
-    const refused = { consent: 'denied', reason: 'cmp: cookiebot: marketing' } as const;
-    const allowingTc = publisherTc([1, 2]);
-
-    it('reads each gcm_<signal> parameter that is granted or denied, and nothing else', () => {
-      expect(consent('').gcm).toEqual({});
-      expect(consent('gcm_ad_storage=granted&gcm_analytics_storage=denied&gcm_ad_user_data=granted&gcm_ad_personalization=denied').gcm).toEqual({
-        ad_storage: 'granted', analytics_storage: 'denied', ad_user_data: 'granted', ad_personalization: 'denied'
-      });
-      expect(consent('gcm_ad_storage=%20denied%20').gcm).toEqual({ ad_storage: 'denied' });
-      for (const value of ['', 'DENIED', 'Granted', '0', '1', 'true', 'false', 'deny']) {
-        expect(consent(`gcm_ad_storage=${value}`).gcm).toEqual({});
-      }
-      expect(consent('gcm=ad_storage:denied&gcs=G100&gcd=13l3l3l3l1&gcm_security_storage=denied').gcm).toEqual({});
-    });
-    it('takes a signal sent more than once as denied if any copy denies it', () => {
-      expect(consent('gcm_ad_storage=granted&gcm_ad_storage=denied').gcm).toEqual({ ad_storage: 'denied' });
-      expect(consent('gcm_ad_storage=denied&gcm_ad_storage=granted').gcm).toEqual({ ad_storage: 'denied' });
-      expect(consent('gcm_ad_storage=bad&gcm_ad_storage=granted').gcm).toEqual({ ad_storage: 'granted' });
-    });
-    it('denies storage when ad_storage is denied, wherever the visitor is and whatever the TC string says', () => {
-      for (const query of ['', 'gdpr=0', 'gdpr=1', `gdpr=1&gdpr_consent=${allowingTc}`, `gdpr_consent=${allowingTc}`]) {
-        expect(storageDecision(publisherMode, consent(`${query}&gcm_ad_storage=denied`))).toEqual(denied('gcm: ad_storage denied'));
-        expect(storageDecisionWith(publisherMode, consent(`${query}&gcm_ad_storage=denied`), granted)).toEqual(denied('gcm: ad_storage denied'));
-      }
-      expect(storageDecision(publisherMode, consent('gcm_ad_storage=denied', { cookie: `euconsent-v2=${allowingTc}` }))).toEqual(denied('gcm: ad_storage denied'));
-      expect(storageDecision(vendorMode, consent(`gdpr_consent=${tcString([1, 2], { vendors: [755] })}&gcm_ad_storage=denied`))).toEqual(denied('gcm: ad_storage denied'));
-    });
-    it('keeps GPC and COPPA as the reason before an ad_storage denial, and a provider\'s denial still denies', () => {
-      expect(storageDecision(publisherMode, consent('gcm_ad_storage=denied', { gpc: true }))).toEqual(denied('gpc'));
-      expect(storageDecision(publisherMode, consent('gcm_ad_storage=denied&coppa=1'))).toEqual(denied('coppa'));
-      expect(storageDecisionWith(publisherMode, consent('gcm_ad_storage=denied'), refused)).toEqual(denied('gcm: ad_storage denied'));
-      expect(storageDecisionWith(publisherMode, consent('gcm_ad_storage=granted'), refused)).toEqual(denied('cmp: cookiebot: marketing'));
-    });
-    it('never grants: granted signals change nothing a TC string, GDPR, GPC or COPPA denies', () => {
-      const allGranted = 'gcm_ad_storage=granted&gcm_analytics_storage=granted&gcm_ad_user_data=granted&gcm_ad_personalization=granted';
-      for (const query of ['', 'gdpr=0', 'gdpr=1', `gdpr=1&gdpr_consent=${allowingTc}`, `gdpr=1&gdpr_consent=${publisherTc([2])}`, 'gdpr_consent=bad', 'coppa=1']) {
-        expect(storageDecision(publisherMode, consent(`${query}&${allGranted}`))).toEqual(storageDecision(publisherMode, consent(query)));
-        expect(storageDecision(publisherMode, consent(`${query}&${allGranted}`, { gpc: true }))).toEqual(denied('gpc'));
-      }
-      expect(storageDecision(publisherMode, consent(`gdpr=1&${allGranted}`))).toEqual(denied('tcf: GDPR applies and there is no TC string'));
-      expect(storageDecision(publisherMode, consent('', { isEU: true }))).toEqual(storageDecision(publisherMode, consent(allGranted, { isEU: true })));
-    });
-    it('leaves storage to the other signals when only analytics_storage, ad_user_data or ad_personalization is denied', () => {
-      for (const signal of ['analytics_storage', 'ad_user_data', 'ad_personalization']) {
-        expect(storageDecision(publisherMode, consent(`gcm_${signal}=denied`))).toEqual({ allowed: true });
-        expect(storageDecision(publisherMode, consent(`gdpr=1&gcm_${signal}=denied`))).toEqual(denied('tcf: GDPR applies and there is no TC string'));
-      }
-    });
-    it('gives the first denied signal asked about as the reason, and nothing for granted or unset ones', () => {
-      expect(gcmDenial(consent('gcm_ad_user_data=denied&gcm_ad_personalization=denied'), 'ad_personalization', 'ad_user_data')).toBe('gcm: ad_personalization denied');
-      expect(gcmDenial(consent('gcm_ad_user_data=granted'), 'ad_user_data', 'ad_personalization')).toBeUndefined();
-      expect(gcmDenial(consent('gcm_ad_storage=denied'), 'ad_user_data')).toBeUndefined();
-      expect(gcmDenial(consent(''), ...GCM_SIGNALS)).toBeUndefined();
-    });
-    it('rules precise location out when ad_user_data is denied, after GPC, COPPA and US privacy and before a TC string that allows it', () => {
-      const withGeo = tcString([1], { specialFeatures: [1], publisher: [1, 2] });
-      expect(preciseLocationDenial(consent(`gdpr_consent=${withGeo}`))).toBeUndefined();
-      expect(preciseLocationDenial(consent(`gdpr_consent=${withGeo}&gcm_ad_user_data=denied`))).toBe('gcm: ad_user_data denied');
-      expect(preciseLocationDenial(consent('gdpr=0&gcm_ad_user_data=denied'))).toBe('gcm: ad_user_data denied');
-      expect(preciseLocationDenial(consent('gcm_ad_user_data=denied', { gpc: true }))).toBe('gpc');
-      expect(preciseLocationDenial(consent('us_privacy=1YYN&gcm_ad_user_data=denied'))).toBe('us-privacy');
-      expect(preciseLocationDenial(consent('gcm_ad_user_data=granted&gdpr=1'))).toBe('tcf: no TC string');
-      for (const signal of ['ad_storage', 'analytics_storage', 'ad_personalization']) {
-        expect(preciseLocationDenial(consent(`gdpr=0&gcm_${signal}=denied`))).toBeUndefined();
-      }
     });
   });
 });

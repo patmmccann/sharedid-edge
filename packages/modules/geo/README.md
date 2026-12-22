@@ -124,7 +124,7 @@ TCF treats precise geolocation (within about 500 metres) as a special feature th
 **Precise fields** (`city`, `zip`, `lat`, `lon`) are sent **in full or not at all**. A rounded coordinate or a truncated postal code still looks real but is wrong, so they're never coarsened. They're left out when any of these apply, the same rules as the [`ip` module](../ip/README.md)'s address:
 - the visitor sends Global Privacy Control (`Sec-GPC: 1`), or the request has `coppa=1`;
 - a `us_privacy` string opts out of sale (third character `Y`);
-- Google Consent Mode's `ad_user_data` denied (`gcm_ad_user_data=denied`, [Consent Mode](../../../docs/consent.md));
+- Google Consent Mode's `ad_user_data` denied (`gcm_ad_user_data=denied`), with the opt-in [`gcm`](../gcm/README.md) module;
 - a TCF TC string is invalid, or doesn't opt in to **Special Feature 1** (use precise geolocation data);
 - GDPR applies (`gdpr=1`, or a visitor in the EU, the rest of the EEA, the UK or Turkey) and there's no TC string.
 

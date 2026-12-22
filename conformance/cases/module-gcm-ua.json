@@ -1,0 +1,14 @@
+{
+  "$schema": "../case-file.schema.json",
+  "description": "The opt-in gcm module with ua (with the raw User-Agent): Google Consent Mode's ad_user_data denied (a consent restriction on userData) leaves out high-entropy device data. Too big for a Cloudflare Snippet with the TCF decoder (test-snippet.mjs).",
+  "build": [
+    "vendor-modules"
+  ],
+  "config": {
+    "SID_MODULES": "gcm,ua",
+    "SID_MODULE_CONFIG": "{\"ua\":{\"ua\":true}}"
+  },
+  "cases": [
+    {"name":"sends only low-entropy fields when Google Consent Mode denies ad_user_data","request":{"path":"/_sid/v1?gcm_ad_user_data=denied","headers":{"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","sec-ch-ua":"\"Google Chrome\";v=\"131\", \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\"","sec-ch-ua-platform-version":"\"15.0.0\""}},"expect":{"status":200,"jsonIncludes":{"ortb2":{"device":{"sua":{"platform":{"brand":"Windows"},"source":1},"os":"Windows"}}},"jsonAbsent":["ortb2.device.ua","ortb2.device.osv","ortb2.device.sua.platform.version"]}}
+  ]
+}

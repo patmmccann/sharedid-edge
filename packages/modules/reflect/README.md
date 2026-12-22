@@ -521,14 +521,14 @@ If you'd rather not change how gtag loads, rely on Prebid.js's pixel call, or ca
 
 A visitor whose cookies Safari deleted hasn't been back for 7 days, so the browser's cached `/_sid/sync` response (one day by default) has expired by then, and the first pixel call on their return reaches the worker.
 
-If you pass consent to the worker (`gdpr`, `gdpr_consent`, the `gcm_*` Consent Mode signals), add the same query parameters to that early call.
+If you pass consent to the worker (`gdpr`, `gdpr_consent`), add the same query parameters to that early call.
 
 ### Consent and opt-out
 
-- The keeper reflects and restores only when the worker would store the SharedID: not on opt-out, Global Privacy Control, `coppa=1`, Consent Mode's `ad_storage` denied, a TC string that doesn't give the SharedID's consent, or GDPR without a TC string. See [Consent and opt-out](#consent-and-opt-out).
+- The keeper reflects and restores only when the worker would store the SharedID: not on opt-out, Global Privacy Control, `coppa=1`, a TC string that doesn't give the SharedID's consent, or GDPR without a TC string. See [Consent and opt-out](#consent-and-opt-out).
 - When storage isn't allowed, the worker **deletes the keeper** (it's the worker's own store of these values) but leaves `_ga`, `_gcl_aw` and `_gcl_au` alone: they're Google's tag's cookies, and they expire on their own schedule.
 - **`/_sid/optout`** always deletes the keeper. It deletes the Google cookies only if you set `"deleteOnOptOut": true` on them.
-- The keeper follows the worker's storage decision, which includes Google Consent Mode's `ad_storage` when the request carries it (`gcm_ad_storage=denied` denies storage; see [Consent Mode](../../../docs/consent.md)): Prebid.js's pixel call sends it with `pixelConsent: true` and its `consentManagementGcm` module. It doesn't read `analytics_storage`, or your CMP's analytics choice. If your consent setup can refuse analytics storage while allowing the SharedID and you reflect `_ga`, either leave `restore` off for it, or keep `reflect` off `/_sid/sync` (set `SID_SYNC_MODULES` without it, or to `none`) and call `/_sid/v1` only when analytics storage is allowed too.
+- The keeper follows the worker's storage decision, not your CMP's analytics and advertising choices. That decision includes Google Consent Mode's `ad_storage` only with the opt-in [`gcm`](../gcm/README.md) module, when the request carries `gcm_ad_storage=denied` (Prebid.js's pixel call does with `pixelConsent: true` and `consentManagementGcm`), and never `analytics_storage`. If your consent setup can refuse analytics or ads storage while allowing the SharedID, either leave `restore` off, or keep `reflect` off `/_sid/sync` (set `SID_SYNC_MODULES` without it, or to `none`) and call `/_sid/v1` only when those are allowed too.
 - If a script deletes one of these cookies on purpose, the keeper restores it on the next call while storage is allowed. Use `restore` only for cookies whose owner doesn't delete them as a signal. Likewise, with `prefer: "older"` a deliberately reset `_ga` (one written with a new client ID) is replaced by the saved one; with `prefer: "backup"`, any new value is.
 
 ### Compared with Stape's Cookie Keeper and Cookie Extender

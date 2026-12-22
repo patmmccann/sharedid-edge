@@ -82,7 +82,7 @@ The module never sends a truncated address. A truncated address looks real but p
 - Global Privacy Control (`Sec-GPC: 1`);
 - `coppa=1`;
 - a `us_privacy` string that opts out of sale (third character `Y`);
-- Google Consent Mode's `ad_user_data` denied (`gcm_ad_user_data=denied`, [Consent Mode](../../../docs/consent.md));
+- Google Consent Mode's `ad_user_data` denied (`gcm_ad_user_data=denied`), with the opt-in [`gcm`](../gcm/README.md) module;
 - a TCF TC string that's invalid or doesn't opt in to **Special Feature 1** (use precise geolocation data);
 - GDPR applies (`gdpr=1`, or a visitor in the EU, the rest of the EEA, the UK or Turkey) and there's no TC string.
 

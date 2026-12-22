@@ -1,5 +1,5 @@
 import { isRecord, type SharedIdEdgeConfig } from './config.js';
-import { gcmDenial, unreadableTcString, type ConsentContext, type GcmSignal, type ConsentSignal, type StorageDecision } from './consent.js';
+import { unreadableTcString, type ConsentContext, type ConsentRestrictions, type ConsentSignal, type RestrictionsFlag, type StorageDecision } from './consent.js';
 import { checkForwarding, type ModuleFetch, type ModuleFetching, type ModuleForwarding } from './forwarding.js';
 import { trafficReport, type TrafficEntry, type TrafficReport } from './traffic.js';
 import type { EncryptedIp, EncryptedIpValue, Eid, ModuleReport, PlatformInfo } from './types.js';
@@ -34,9 +34,9 @@ export interface ModuleContext {
    */
   readonly autoCookieDomain?: string | undefined;
   /**
-   * Whether the worker may store the SharedID for this request: `{ allowed: false, reason }` on opt-out, GPC, COPPA,
-   * Google Consent Mode's `ad_storage` denied, a consent provider's denial or denied TCF consent, with the reason
-   * `X-SharedID-Status` gives. Modules that store or extend an identifier should follow it.
+   * Whether the worker may store the SharedID for this request: `{ allowed: false, reason }` on opt-out, GPC, COPPA or
+   * denied TCF consent, with the reason `X-SharedID-Status` gives. Modules that store or extend an identifier should
+   * follow it.
    */
   readonly storage: StorageDecision;
   /** This module's entry from `SID_MODULE_CONFIG`, or `{}`. Frozen all the way down: writing to it throws. */
@@ -96,6 +96,41 @@ export function consentSignal(registry: ModuleRegistry, config: SharedIdEdgeConf
     return { consent: 'denied', reason: `${name}: ${reason}` };
   }
   return granted;
+}
+
+/** What a `restrict` hook that throws, or returns anything but restrictions, restricts. */
+const RESTRICT_ERROR: Readonly<Record<string, unknown>> = { userData: 'error', vendors: 'error' };
+
+/**
+ * What the modules in `SID_MODULES` with a `restrict` hook rule out for a request (`ConsentContext.restricted`): for
+ * each use, the reason of the first module, in order, that restricts it, after the module's name. A hook that throws,
+ * or returns something other than an object of restrictions, restricts `userData` and `vendors`; a reason that isn't
+ * printable ASCII is `error`. Undefined when no module returns restrictions.
+ *
+ * NO_CONSENT_RESTRICTIONS (consent.ts): builds whose modules have no `restrict` hook leave this out, and every check of
+ * its result.
+ */
+export function consentRestrictions(registry: ModuleRegistry, config: SharedIdEdgeConfig, base: Omit<ConsentHookContext, 'config'>): ConsentRestrictions | undefined {
+  let restricted: { userData?: string; vendors?: string; purposes: Record<string, string> } | undefined;
+  for (const name of config.modules) {
+    const module = registry.get(name);
+    if (module?.restrict === undefined) continue;
+    let given: unknown;
+    try {
+      given = module.restrict({ ...base, config: config.moduleConfig[name] ?? {} });
+      if (given === undefined) continue;
+    } catch {
+      // The error isn't reported: it may contain request data.
+    }
+    // A module written in JavaScript can return anything: what isn't restrictions restricts, so a broken module fails closed.
+    const { userData, vendors, purposes }: Readonly<Record<string, unknown>> = isRecord(given) && (given['purposes'] === undefined || isRecord(given['purposes'])) ? given : RESTRICT_ERROR;
+    const reason = (text: unknown): string => `${name}: ${typeof text === 'string' && /^[\x20-\x7E]{1,200}$/.test(text) ? text : 'error'}`;
+    restricted ??= { purposes: {} };
+    if (userData !== undefined) restricted.userData ??= reason(userData);
+    if (vendors !== undefined) restricted.vendors ??= reason(vendors);
+    for (const [purpose, text] of Object.entries(isRecord(purposes) ? purposes : {})) if (text !== undefined) restricted.purposes[purpose] ??= reason(text);
+  }
+  return restricted;
 }
 
 /**
@@ -186,6 +221,17 @@ export interface EdgeModule {
    * throws, or returns anything else, denies storage (reason `<name>: error`).
    */
   consent?(context: ConsentHookContext): ConsentSignal | undefined;
+  /**
+   * A consent module's restrictions on what core and other modules do with the visitor's data, besides the SharedID
+   * (see `ConsentRestrictions`): `userData` (no precise location, high-entropy device data or forwarding), `vendors`
+   * (no module with a `gvlid`) and `purposes` (no module that declares one of these TCF purposes). Each with a reason,
+   * which core gives after the module's name. Called on `/v1` and `/sync` and on forwarding paths, before the
+   * storage decision and before any module runs, when the module is in `SID_MODULES` (whatever its `routes`),
+   * opted-out browsers included. Synchronous. Return undefined when nothing is restricted. Restrictions only ever
+   * restrict: nothing lifts what another signal denies. A hook that throws, or returns anything else, restricts
+   * `userData` and `vendors` (reason `<name>: error`).
+   */
+  restrict?(context: ConsentHookContext): ConsentRestrictions | undefined;
   /**
    * The cookies to delete when the browser opts out at `{basePath}/optout`, given the module's `SID_MODULE_CONFIG`
    * entry. Called for every installed module, listed in `SID_MODULES` or not, so cookies from a module that has since
@@ -468,29 +514,21 @@ function checkModuleCookie(cookie: ModuleCookie, config: SharedIdEdgeConfig): vo
 }
 
 /**
- * The TCF purposes each Google Consent Mode signal stands for, after Google's mapping of a TC string to Consent Mode:
- * `ad_storage` Purpose 1, `ad_user_data` Purpose 7 (Google also needs Purpose 1 for it, which is `ad_storage`'s
- * here), `ad_personalization` Purposes 3 and 4.
- */
-const GCM_PURPOSES: readonly (readonly [GcmSignal, readonly number[]])[] = [['ad_storage', [1]], ['ad_user_data', [7]], ['ad_personalization', [3, 4]]];
-
-/**
  * Why consent doesn't allow a module to run, or undefined if it does. When GDPR applies, a module without a `gvlid`
  * acts for the publisher: its declared purposes must all have publisher consent. A module with a `gvlid` acts for that
  * TCF vendor: it needs a TC string that can be read, the vendor's consent in the core segment, and consent there for
  * each of its declared purposes.
  *
- * Wherever the visitor is, Google Consent Mode's denials apply first: a module with a `gvlid` doesn't run when
- * `ad_user_data` (it would send user data to the vendor) or `ad_personalization` (it adds the vendor's IDs) is denied,
- * and any module doesn't run when a signal its declared purposes map to is denied, by Google's mapping of TCF purposes
- * to Consent Mode (`GCM_PURPOSES`).
+ * Wherever the visitor is, a consent module's restrictions (`ConsentContext.restricted`) come first: `vendors` for a
+ * module with a `gvlid`, then each purpose the module declares, in order.
  */
 export function consentDenial(module: EdgeModule, consent: ConsentContext): string | undefined {
   const purposes = module.purposes ?? [];
-  const signals = GCM_PURPOSES.filter(([, mapped]) => mapped.some(p => purposes.includes(p))).map(([signal]) => signal);
-  const vendor: readonly GcmSignal[] = module.gvlid === undefined ? [] : ['ad_user_data', 'ad_personalization'];
-  const denied = gcmDenial(consent, ...vendor, ...signals);
-  if (denied !== undefined) return denied;
+  if ((globalThis as RestrictionsFlag).__SID_NO_CONSENT_RESTRICTIONS__ !== true && consent.restricted !== undefined) {
+    const { restricted } = consent;
+    const reason = (module.gvlid === undefined ? undefined : restricted.vendors) ?? purposes.map(p => restricted.purposes?.[p]).find(r => r !== undefined);
+    if (reason !== undefined) return reason;
+  }
   if (consent.gdprApplies !== true) return undefined;
   if (module.gvlid !== undefined) {
     const { tcf } = consent;

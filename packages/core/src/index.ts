@@ -27,22 +27,17 @@ export {
   type SharedIdEdgeConfig
 } from './config.js';
 export {
-  GCM_SIGNALS,
-  gcmDenial,
   preciseLocationDenial,
   readConsent,
   storageDecision,
   storageDecisionWith,
   TCF_COOKIE,
-  userDataDenial,
   type ConsentContext,
+  type ConsentRestrictions,
   type ConsentSignal,
-  type GcmDenial,
-  type GcmSignal,
-  type GoogleConsentMode,
   type PreciseLocationDenial,
-  type StorageDecision,
-  type UserDataDenial
+  type RestrictionReason,
+  type StorageDecision
 } from './consent.js';
 export { EU_COUNTRY_CODES, GDPR_COUNTRY_CODES, gdprFromLocation, LOCATION_FIELDS, locationInfo, locationWithEU, type LocationField, type LocationHeaders, type LocationSource, type PlatformLocation } from './location.js';
 export { parseIp, type ParsedIp } from './ip.js';
@@ -51,6 +46,7 @@ export { decodeTcf, type TcfConsents } from './tcf.js';
 export { cookieValues, parseCookies, serializeCookie, type CookieOptions } from './cookies.js';
 export { idFromSyncParam, isValidId, mintId } from './id.js';
 export {
+  consentRestrictions,
   consentSignal,
   deepMerge,
   defineModule,
