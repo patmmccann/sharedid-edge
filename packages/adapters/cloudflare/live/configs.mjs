@@ -109,6 +109,37 @@ function write(name, config) {
   process.stdout.write(`live/.out/${name}.json\n`);
 }
 
+/**
+ * A live demo's vendor-module deployment: a SharedID Edge Worker built with one vendor module (`moduleExport`, as
+ * scripts/module-list.mjs takes it) on <site><prefix>/_sid/*, named by <ENV>_WORKER, and the e2e test page as static
+ * assets at <site><prefix>/, named by <ENV>_SITE_WORKER. The site, zone, prefix and cookie domain come from
+ * <ENV>_SITE, <ENV>_ZONE, <ENV>_PREFIX and <ENV>_COOKIE_DOMAIN; `siteSettings` gives the Worker's settings for the cookie
+ * domain. Writes .out/<kind>.json and .out/<kind>-site.json.
+ */
+function writeVendorDemo(kind, env, moduleExport, siteSettings) {
+  const site = need(`${env}_SITE`);
+  const zone = need(`${env}_ZONE`);
+  const prefix = need(`${env}_PREFIX`);
+  const modules = join(out, `${kind}-modules`);
+  writeModuleList(modules, { modules: [moduleExport] });
+  writeWorkerEntry(modules, join(here, '..'));
+  const { SID_MODULE_CONFIG: moduleConfig, ...settings } = siteSettings(need(`${env}_COOKIE_DOMAIN`));
+  write(kind, {
+    ...common,
+    main: `./${kind}-modules/worker.ts`,
+    minify: true,
+    name: process.env[`${env}_WORKER`] ?? `sharedid-edge-e2e-${kind}`,
+    routes: [{ pattern: `${site}${prefix}/_sid/*`, zone_name: zone }],
+    vars: { ...settings, SID_BASE_PATH: `${prefix}/_sid`, SID_MODULE_CONFIG: JSON.stringify(moduleConfig) }
+  });
+  write(`${kind}-site`, {
+    ...common,
+    name: process.env[`${env}_SITE_WORKER`] ?? `sharedid-edge-e2e-${kind}-site`,
+    assets: { directory: pageAt(`${kind}-site`, prefix) },
+    routes: [{ pattern: `${site}${prefix}/*`, zone_name: zone }]
+  });
+}
+
 const kind = process.argv[2];
 if (kind === 'upstream') {
   const endpoint = need('UO_ENDPOINT_HOST');
@@ -238,54 +269,14 @@ if (kind === 'upstream') {
   // vendor module (scripts/module-list.mjs, as the module's README says), on <site><prefix>/_sid/*, and the e2e test
   // page as static assets at <site><prefix>/, so the main e2e environment (wrangler.jsonc, env.e2e) keeps its build
   // and settings. The more specific route wins: <prefix>/_sid/* over <prefix>/* over the test site's /*.
-  const site = need('ID5_SITE');
-  const zone = need('ID5_ZONE');
-  const prefix = need('ID5_PREFIX');
-  const modules = join(out, 'id5-modules');
-  writeModuleList(modules, { modules: ['@sharedid-edge/module-id5#id5Module'] });
-  writeWorkerEntry(modules, join(here, '..'));
-  const { SID_MODULE_CONFIG: moduleConfig, ...settings } = e2eId5Site(need('ID5_COOKIE_DOMAIN'));
-  write('id5', {
-    ...common,
-    main: './id5-modules/worker.ts',
-    minify: true,
-    name: process.env['ID5_WORKER'] ?? 'sharedid-edge-e2e-id5',
-    routes: [{ pattern: `${site}${prefix}/_sid/*`, zone_name: zone }],
-    vars: { ...settings, SID_BASE_PATH: `${prefix}/_sid`, SID_MODULE_CONFIG: JSON.stringify(moduleConfig) }
-  });
-  write('id5-site', {
-    ...common,
-    name: process.env['ID5_SITE_WORKER'] ?? 'sharedid-edge-e2e-id5-site',
-    assets: { directory: pageAt('id5-site', prefix) },
-    routes: [{ pattern: `${site}${prefix}/*`, zone_name: zone }]
-  });
+  writeVendorDemo('id5', 'ID5', '@sharedid-edge/module-id5#id5Module', e2eId5Site);
 } else if (kind === 'intentiq') {
   // The live demo's intentiq deployment (.github/workflows/e2e-cloudflare.yml), as id5's: a SharedID Edge Worker built
   // with the intentiq vendor module on <site><prefix>/_sid/*, and the e2e test page at <site><prefix>/. The workflow
   // deploys it with --secrets-file, so the partner token is uploaded with the Worker's version and never sits in vars.
-  const site = need('INTENTIQ_SITE');
-  const zone = need('INTENTIQ_ZONE');
-  const prefix = need('INTENTIQ_PREFIX');
   const region = process.env['INTENTIQ_REGION'] || 'us';
   if (!['us', 'eu', 'apac'].includes(region)) throw new Error('INTENTIQ_REGION must be us, eu or apac');
-  const modules = join(out, 'intentiq-modules');
-  writeModuleList(modules, { modules: ['@sharedid-edge/module-intentiq#intentiqModule'] });
-  writeWorkerEntry(modules, join(here, '..'));
-  const { SID_MODULE_CONFIG: moduleConfig, ...settings } = e2eIntentiqSite(need('INTENTIQ_COOKIE_DOMAIN'), region);
-  write('intentiq', {
-    ...common,
-    main: './intentiq-modules/worker.ts',
-    minify: true,
-    name: process.env['INTENTIQ_WORKER'] ?? 'sharedid-edge-e2e-intentiq',
-    routes: [{ pattern: `${site}${prefix}/_sid/*`, zone_name: zone }],
-    vars: { ...settings, SID_BASE_PATH: `${prefix}/_sid`, SID_MODULE_CONFIG: JSON.stringify(moduleConfig) }
-  });
-  write('intentiq-site', {
-    ...common,
-    name: process.env['INTENTIQ_SITE_WORKER'] ?? 'sharedid-edge-e2e-intentiq-site',
-    assets: { directory: pageAt('intentiq-site', prefix) },
-    routes: [{ pattern: `${site}${prefix}/*`, zone_name: zone }]
-  });
+  writeVendorDemo('intentiq', 'INTENTIQ', '@sharedid-edge/module-intentiq#intentiqModule', cookieDomain => e2eIntentiqSite(cookieDomain, region));
 } else if (kind === 'node-upstream-id5-hosts') {
   // The Node.js server's id5 live test (packages/adapters/node/live/upstream.sh id5): SID_HOSTS of its endpoint.
   process.stdout.write(`${JSON.stringify({ [need('NODE_UPSTREAM_SITE')]: e2eId5Site(need('NODE_UPSTREAM_COOKIE_DOMAIN')) })}\n`);
