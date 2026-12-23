@@ -1,10 +1,10 @@
 import { AUTO_COOKIE_DOMAIN, DEFAULT_CONFIG, type SharedIdEdgeConfig } from './config.js';
 import { HOSTNAME, hostKey } from './hosts.js';
-import { readConsent, storageDecision, storageDecisionWith, unreadableTcString, type ConsentContext, type ConsentSignal, type RestrictionsFlag, type StorageDecision } from './consent.js';
+import { readConsent, REVOKED_COOKIE, storageDecision, storageDecisionWith, unreadableTcString, type ConsentContext, type ConsentSignal, type RestrictionsFlag, type StorageDecision } from './consent.js';
 import { cookieValues, parseCookies, serializeCookie, type CookieOptions } from './cookies.js';
 import { checkFetching, forwardDecision, forwardedResponse, forwarder, MAX_FORWARD_BODY_BYTES, moduleFetchLimitMs, ownedPaths, ownerOf, type ForwardDecision, type ForwardFetch, type ModuleFetch, type OwnedPath, type OwnedPaths } from './forwarding.js';
 import { idFromSyncParam, isValidId, mintId } from './id.js';
-import { consentDenial, consentRestrictions, consentSignal, deepMerge, ModuleRegistry, optOutCookies, runModules, type EdgeModule, type ModuleCookie, type ModuleRunOutput } from './modules.js';
+import { consentDenial, consentRestrictions, consentSignal, deepMerge, ModuleRegistry, optOutCookies, revokedCookies, runModules, type EdgeModule, type ModuleCookie, type ModuleRunOutput } from './modules.js';
 import { trimEnd } from './text.js';
 import { mergeTraffic, skipsBot, trafficReport, type TrafficEntry, type TrafficSignal } from './traffic.js';
 import type { Eid, PayloadV1, PlatformInfo } from './types.js';
@@ -231,16 +231,22 @@ function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, in
           return text(429, 'Too many requests');
         }
         const { consent, optedOut, signal } = privacySignals(request, url, platform, cookies, config, registry);
-        const decision: StorageDecision = optedOut ? { allowed: false, reason: 'opt-out' }
+        const decided: StorageDecision = optedOut ? { allowed: false, reason: 'opt-out' }
           : (globalThis as SnippetFlags).__SID_NO_CONSENT_HOOKS__ === true ? storageDecision(config, consent)
             : storageDecisionWith(config, consent, signal);
+        // The revocation marker: the visitor withdrew consent or opted out since the copies were saved, so none of them
+        // is restored.
+        const revoked = cookies.has(REVOKED_COOKIE);
+        const decision: StorageDecision = decided.allowed && revoked ? { allowed: true, revoked: true } : decided;
 
         // The platform's verdict is known before anything runs: with SID_SKIP_BOTS it can rule the ID out up front.
         const platformTraffic = platformTrafficEntries(platform);
         let skipped = decision.allowed && skipsBot(config, mergeTraffic(platformTraffic));
         let state: IdState = NO_ID;
         if (decision.allowed && !skipped) {
-          state = resolveId(config, cookies, route === ROUTES.sync ? idFromSyncParam(url.searchParams.get('id')) : undefined, newId);
+          // With the marker, the IDs from before the withdrawal: every recovery copy the request carries, from any domain.
+          const old = revoked ? new Set(config.recoveryCookieName === undefined ? [] : cookieValues(cookieHeader, config.recoveryCookieName)) : undefined;
+          state = resolveId(config, cookies, route === ROUTES.sync ? idFromSyncParam(url.searchParams.get('id')) : undefined, newId, old);
         }
 
         // Modules run on both routes (on /sync, those configured for it). Their traffic reports join the platform's, so
@@ -274,16 +280,40 @@ function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, in
           state = NO_ID;
         }
 
+        // With the marker, a module's saved copy (its `revokedCookies`) deleted on a fixed domain is deleted host-only
+        // too: one left host-only by an earlier host-only setup would otherwise outlive the marker. (Deletions on
+        // `auto` already go to every domain.)
+        const saved = revoked ? new Set(revokedCookies(registry, config).map(cookie => cookie.name)) : undefined;
+        const cookieLines = saved === undefined ? moduleCookieLines : (cookie: ModuleCookie): string[] => {
+          const lines = moduleCookieLines(cookie);
+          const fixed = cookie.hostOnly !== true && cookie.domain !== AUTO_COOKIE_DOMAIN && !(auto && cookie.domain === undefined) && (cookie.domain ?? config.cookieDomain) !== undefined;
+          return fixed && cookie.maxAgeSeconds === 0 && saved.has(cookie.name) ? [...lines, serializeModuleCookie({ ...cookie, hostOnly: true }, config, secure, date, autoDomain)] : lines;
+        };
+
         const setCookies: string[] = [];
         if (state.id !== undefined) {
-          setCookies.push(...idCookies(config, state.id, secure, date), ...hostOnlyDuplicates(config, cookieHeader, secure, date));
-        } else if (!decision.allowed && (cookies.has(config.cookieName) || (config.recoveryCookieName !== undefined && cookies.has(config.recoveryCookieName)))) {
+          setCookies.push(...idCookies(config, state.id, secure, date),
+            // With the marker, a copy from before the withdrawal may sit on another domain (host-only, or with auto a
+            // parent's), which the new cookies don't replace: deleted on each, so none outlives the marker.
+            ...revoked ? expireIdCookies(config, domains().filter(domain => domain !== config.cookieDomain), secure, date) : hostOnlyDuplicates(config, cookieHeader, secure, date));
+        } else if ((!decision.allowed || revoked) && (cookies.has(config.cookieName) || (config.recoveryCookieName !== undefined && cookies.has(config.recoveryCookieName)))) {
+          // With the revocation marker and no ID set (SID_CREATE=false, or a skipped bot), what's left is from before the
+          // withdrawal: deleted too.
           setCookies.push(...expireIdCookies(config, domains(), secure, date));
+        }
+        // The marker is deleted with this response: each branch above replaces or deletes the recovery copy, modules that
+        // ran replace or delete their saved copies on the same storage decision, and those of modules that didn't run or
+        // failed are deleted here.
+        if (revoked) {
+          setCookies.push(
+            ...revokedCookies(registry, config, modules.reports).filter(cookie => cookies.has(cookie.name)).flatMap(cookieLines),
+            ...domains().map(domain => serializeCookie(REVOKED_COOKIE, '', { ...cookieOptions(config, secure, false), maxAgeSeconds: 0, domain }, date))
+          );
         }
 
         const response = route === ROUTES.sync
-          ? syncResponse({ modules, state, allowed: decision.allowed, config, moduleCookieLines })
-          : payloadResponse({ request, modules, traffic, state, config, moduleCookieLines });
+          ? syncResponse({ modules, state, allowed: decision.allowed, config, moduleCookieLines: cookieLines })
+          : payloadResponse({ request, modules, traffic, state, config, moduleCookieLines: cookieLines });
         // Which domain auto chose, or why it fell back to host-only.
         if (auto) response.headers.set('X-SharedID-Cookie-Domain', autoDomain ?? (cookieDomainParam !== null ? 'host-only: cookie_domain not this host or a parent' : 'host-only: no cookie_domain'));
         if (!decision.allowed) response.headers.set('X-SharedID-Status', `denied: ${decision.reason}`);
@@ -424,13 +454,17 @@ function routeOf(pathname: string, basePath: string): Route | undefined {
  *    is adopted and nobody's ID is reset.
  * 3. The ID Prebid.js sends in `?id=` (on a first visit it calls `pixelUrl` before writing its own cookie).
  * 4. With `create`, a new one.
+ *
+ * With `old` (the revocation marker: every value the request carries for the recovery copy, which may be on several
+ * domains), those are IDs from before the withdrawal: none is used, and neither is a cookie or `?id=` equal to one, so
+ * the ID is a new one the page minted since, or a new one minted here.
  */
-function resolveId(config: SharedIdEdgeConfig, cookies: ReadonlyMap<string, string>, paramId: string | undefined, newId: () => string): IdState {
+function resolveId(config: SharedIdEdgeConfig, cookies: ReadonlyMap<string, string>, paramId: string | undefined, newId: () => string, old: ReadonlySet<string> | undefined): IdState {
   const recoveryId = config.recoveryCookieName === undefined ? undefined : cookies.get(config.recoveryCookieName);
   const cookieId = cookies.get(config.cookieName);
-  if (isValidId(recoveryId)) return { id: recoveryId, source: recoveryId === cookieId ? 'cookie' : 'recovery' };
-  if (isValidId(cookieId)) return { id: cookieId, source: 'cookie' };
-  if (paramId !== undefined) return { id: paramId, source: 'param' };
+  if (old === undefined && isValidId(recoveryId)) return { id: recoveryId, source: recoveryId === cookieId ? 'cookie' : 'recovery' };
+  if (isValidId(cookieId) && old?.has(cookieId) !== true) return { id: cookieId, source: 'cookie' };
+  if (paramId !== undefined && old?.has(paramId) !== true) return { id: paramId, source: 'param' };
   if (config.create) return { id: newId(), source: 'minted' };
   return { id: undefined, source: undefined };
 }

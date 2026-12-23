@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHandler, defineModule, MAX_COOKIE_BYTES, MAX_URL_BYTES, resolveConfig, type HandlerOptions, type PayloadV1, type RateLimitRequest } from '../src/index.js';
+import { createHandler, defineModule, MAX_COOKIE_BYTES, MAX_URL_BYTES, resolveConfig, type HandlerOptions, type ModuleCookie, type PayloadV1, type RateLimitRequest } from '../src/index.js';
 import { cookieNamed, publisherTc, setCookies, tcString } from './helpers.js';
 
 const UUID = 'c29cb2ae-769d-42f6-891a-f53cadee823d';
@@ -229,6 +229,118 @@ describe('sync (pixelUrl)', () => {
   it('uses the platform location to decide whether GDPR applies', async () => {
     expect(setCookies(await handler()(get(`/_sid/sync?id=pubcid:${UUID}`), { isEU: true }))).toEqual([]);
     expect(cookieNamed(await handler()(get(`/_sid/sync?id=pubcid:${UUID}`), { isEU: false }), '_pubcid')?.value).toBe(UUID);
+  });
+});
+
+describe('the revocation marker (_pubcid_rv)', () => {
+  const pairs = (response: Response): string[] => setCookies(response).map(c => `${c.name}=${c.value}`);
+
+  it('with consent, never restores the recovery copy: the old ID is replaced and the marker deleted', async () => {
+    const response = await handler({ SID_COOKIE_DOMAIN: 'example.com' })(get('/_sid/sync', { Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    expect(response.headers.get('X-SharedID-Source')).toBe('minted');
+    // The new ID on the domain; a host-only copy of either, from before the withdrawal, deleted.
+    expect(pairs(response)).toEqual([`_pubcid=${MINTED}`, `_pubcid_sv=${MINTED}`, '_pubcid=', '_pubcid_sv=', '_pubcid_rv=', '_pubcid_rv=']);
+    const marker = setCookies(response).filter(c => c.name === '_pubcid_rv');
+    expect(marker.map(c => [c.attributes.get('max-age'), c.attributes.get('domain')])).toEqual([['0', 'example.com'], ['0', undefined]]);
+  });
+
+  it('with SID_COOKIE_DOMAIN=auto, deletes copies on every other domain, so none from before the withdrawal outlives the marker', async () => {
+    const response = await handler({ SID_COOKIE_DOMAIN: 'auto' })(get('/_sid/v1', { Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    const where = (name: string): (string | undefined)[] => setCookies(response).filter(c => c.name === name && c.value === '').map(c => c.attributes.get('domain'));
+    // Set host-only (no cookie_domain), so every domain copy goes: www.example.com and example.com.
+    expect(cookieNamed(response, '_pubcid_sv')?.value).toBe(MINTED);
+    expect(where('_pubcid_sv')).toEqual(['www.example.com', 'example.com']);
+    expect(where('_pubcid')).toEqual(['www.example.com', 'example.com']);
+    // The next request, with what's left (the new host-only copy), keeps the new ID.
+    const next = await handler({ SID_COOKIE_DOMAIN: 'auto' })(get('/_sid/v1', { Cookie: `_pubcid_sv=${MINTED}` }));
+    expect((await next.json() as PayloadV1).sharedid).toBe(MINTED);
+  });
+
+  it('adopts a new ID the page minted since, but never a cookie or id equal to the recovery copy', async () => {
+    const fresh = await handler()(get(`/_sid/sync?id=pubcid:${UUID}`, { Cookie: `_pubcid=${OTHER}; _pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    expect(fresh.headers.get('X-SharedID-Source')).toBe('cookie');
+    expect(cookieNamed(fresh, '_pubcid_sv')?.value).toBe(OTHER);
+    const param = await handler()(get(`/_sid/sync?id=pubcid:${OTHER}`, { Cookie: `_pubcid=${UUID}; _pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    expect(param.headers.get('X-SharedID-Source')).toBe('param');
+    expect(cookieNamed(param, '_pubcid')?.value).toBe(OTHER);
+    const old = await handler()(get(`/_sid/v1`, { Cookie: `_pubcid=${UUID}; _pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    expect(old.headers.get('X-SharedID-Source')).toBe('minted');
+    expect((await old.json() as PayloadV1).sharedid).toBe(MINTED);
+  });
+
+  it('never adopts a cookie or id equal to any recovery copy the request carries, on any domain', async () => {
+    // A host-only and a parent-domain recovery copy with different IDs: both are from before the withdrawal.
+    const cookie = await handler({ SID_COOKIE_DOMAIN: 'auto' })(get('/_sid/v1', { Cookie: `_pubcid_sv=${UUID}; _pubcid_sv=${OTHER}; _pubcid=${OTHER}; _pubcid_rv=1` }));
+    expect(cookie.headers.get('X-SharedID-Source')).toBe('minted');
+    expect((await cookie.json() as PayloadV1).sharedid).toBe(MINTED);
+    const param = await handler({ SID_COOKIE_DOMAIN: 'auto' })(get(`/_sid/sync?id=pubcid:${OTHER}`, { Cookie: `_pubcid_sv=${UUID}; _pubcid_sv=${OTHER}; _pubcid_rv=1` }));
+    expect(param.headers.get('X-SharedID-Source')).toBe('minted');
+    expect(cookieNamed(param, '_pubcid')?.value).toBe(MINTED);
+  });
+
+  it('without consent, deletes the ID cookies and the marker', async () => {
+    for (const headers of [{ Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1`, 'Sec-GPC': '1' }, { Cookie: `_pubcid_sv=${UUID}; _pubcid_rv=1; _pubcid_optout=1` }]) {
+      const response = await handler()(get('/_sid/sync', headers));
+      expect(pairs(response)).toEqual(['_pubcid=', '_pubcid_sv=', '_pubcid_rv=']);
+    }
+    const tcf = await handler()(get('/_sid/v1?gdpr=1', { Cookie: '_pubcid_rv=1' }));
+    expect(pairs(tcf)).toEqual(['_pubcid_rv=']);
+  });
+
+  it('with SID_CREATE=false and nothing new to adopt, deletes the old ID cookies and the marker, and sets no ID', async () => {
+    const response = await handler({ SID_CREATE: 'false' })(get('/_sid/v1', { Cookie: `_pubcid=${UUID}; _pubcid_sv=${UUID}; _pubcid_rv=1` }));
+    expect((await response.json() as PayloadV1).sharedid).toBeUndefined();
+    expect(pairs(response)).toEqual(['_pubcid=', '_pubcid_sv=', '_pubcid_rv=']);
+  });
+
+  it('tells modules, which restore no saved copy either', async () => {
+    let seen: unknown;
+    const spy = defineModule({ name: 'spy', routes: ['v1', 'sync'], run: ({ storage }) => { seen = storage; return undefined; } });
+    await handler({ SID_MODULES: 'spy' }, { modules: [spy] })(get('/_sid/sync', { Cookie: '_pubcid_rv=1' }));
+    expect(seen).toEqual({ allowed: true, revoked: true });
+    await handler({ SID_MODULES: 'spy' }, { modules: [spy] })(get('/_sid/sync'));
+    expect(seen).toEqual({ allowed: true });
+  });
+
+  it('deletes the saved copies of a module that didn\'t run (SID_SYNC_MODULES) or failed, and only with the marker', async () => {
+    const keeper = (run: () => undefined): ReturnType<typeof defineModule> => defineModule({ name: 'keeper', routes: ['v1', 'sync'], run, revokedCookies: () => [{ name: 'kept', value: '', maxAgeSeconds: 0, httpOnly: true }] });
+    const quiet = keeper(() => undefined);
+    const failing = keeper(() => { throw new Error('boom'); });
+    const names = (response: Response): string[] => setCookies(response).map(c => c.name).filter(n => !n.startsWith('_pubcid_s') && n !== '_pubcid');
+    expect(names(await handler({ SID_MODULES: 'keeper', SID_SYNC_MODULES: 'none' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: 'kept=x; _pubcid_rv=1' })))).toEqual(['kept', '_pubcid_rv']);
+    expect(names(await handler({ SID_MODULES: 'keeper' }, { modules: [failing] })(get('/_sid/sync', { Cookie: 'kept=x; _pubcid_rv=1' })))).toEqual(['kept', '_pubcid_rv']);
+    // Denied: the same, since the marker goes either way.
+    expect(names(await handler({ SID_MODULES: 'keeper', SID_SYNC_MODULES: 'none' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: 'kept=x; _pubcid_rv=1', 'Sec-GPC': '1' })))).toEqual(['kept', '_pubcid_rv']);
+    // It ran: its own run decides. Without the marker, or a cookie the browser didn't send: nothing.
+    expect(names(await handler({ SID_MODULES: 'keeper' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: 'kept=x; _pubcid_rv=1' })))).toEqual(['_pubcid_rv']);
+    expect(names(await handler({ SID_MODULES: 'keeper', SID_SYNC_MODULES: 'none' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: 'kept=x' })))).toEqual([]);
+    expect(names(await handler({ SID_MODULES: 'keeper', SID_SYNC_MODULES: 'none' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: '_pubcid_rv=1' })))).toEqual(['_pubcid_rv']);
+  });
+
+  it('on a fixed SID_COOKIE_DOMAIN, deletes a saved copy host-only too, whether the module deletes it or core does, and nothing else', async () => {
+    const deletion = (name: string): ModuleCookie => ({ name, value: '', maxAgeSeconds: 0, httpOnly: true });
+    const keeper = defineModule({ name: 'keeper', routes: ['v1', 'sync'], run: () => ({ cookies: [deletion('kept'), deletion('other')] }), revokedCookies: () => [deletion('kept')] });
+    const where = (response: Response): string[] => setCookies(response).filter(c => c.name === 'kept' || c.name === 'other').map(c => `${c.name} ${c.attributes.get('domain') ?? 'host-only'}`);
+    const env = { SID_COOKIE_DOMAIN: 'example.com', SID_MODULES: 'keeper' };
+    const call = async (extra: Record<string, string>, cookie: string): Promise<Response> => handler({ ...env, ...extra }, { modules: [keeper] })(get('/_sid/sync', { Cookie: cookie }));
+    // The module ran and deleted its saved copy (and another cookie, deleted on the domain only).
+    expect(where(await call({}, 'kept=x; other=y; _pubcid_rv=1'))).toEqual(['kept example.com', 'kept host-only', 'other example.com']);
+    // It didn't run: core deletes the saved copy.
+    expect(where(await call({ SID_SYNC_MODULES: 'none' }, 'kept=x; _pubcid_rv=1'))).toEqual(['kept example.com', 'kept host-only']);
+    // Without the marker, the module's deletion only.
+    expect(where(await call({}, 'kept=x; other=y'))).toEqual(['kept example.com', 'other example.com']);
+  });
+
+  it('restores from the recovery copy as usual without the marker', async () => {
+    const response = await handler()(get('/_sid/sync', { Cookie: `_pubcid_sv=${UUID}` }));
+    expect(response.headers.get('X-SharedID-Source')).toBe('recovery');
+    expect(cookieNamed(response, '_pubcid_rv')).toBeUndefined();
+  });
+
+  it('refuses a SharedID cookie name equal to the marker', () => {
+    for (const name of ['SID_COOKIE_NAME', 'SID_RECOVERY_COOKIE', 'SID_OPTOUT_COOKIE']) {
+      expect(() => resolveConfig({ SID_COOKIE_DOMAIN: 'host-only', [name]: '_pubcid_rv' })).toThrow('revocation marker');
+    }
   });
 });
 

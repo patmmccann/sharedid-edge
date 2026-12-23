@@ -1,4 +1,4 @@
-import { defineModule, TCF_COOKIE, type EdgeModule, type ModuleContext, type ModuleCookie, type ModuleResult } from '@sharedid-edge/core';
+import { defineModule, REVOKED_COOKIE, TCF_COOKIE, type EdgeModule, type ModuleContext, type ModuleCookie, type ModuleResult } from '@sharedid-edge/core';
 
 /**
  * The `reflect` module re-sets first-party cookies that other scripts on the page wrote with `document.cookie` (such as
@@ -26,10 +26,10 @@ export const DEFAULT_BACKUP_SUFFIX = '_backup';
 export const MAX_KEEPER_COOKIE_BYTES = 4096;
 /**
  * Cookies that can't be configured: the SharedID cookies at their default names (the worker refuses its configured
- * names too), `ts-ec` (the `ec` module's, which isn't refreshed by design) and the CMP's TC string (consent records
- * have their own lifetime).
+ * names too), the revocation marker, `ts-ec` (the `ec` module's, which isn't refreshed by design) and the CMP's TC
+ * string (consent records have their own lifetime).
  */
-export const RESERVED_COOKIE_NAMES: readonly string[] = Object.freeze(['_pubcid', '_pubcid_sv', '_pubcid_optout', 'ts-ec', TCF_COOKIE]);
+export const RESERVED_COOKIE_NAMES: readonly string[] = Object.freeze(['_pubcid', '_pubcid_sv', '_pubcid_optout', REVOKED_COOKIE, 'ts-ec', TCF_COOKIE]);
 
 /** One cookie to reflect, from `SID_MODULE_CONFIG.reflect.cookies`. */
 export interface ReflectedCookie {
@@ -502,8 +502,17 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
   }
 
   const restoring = restorable.length > 0;
-  const saved = restoring ? savedValues(header, restorable, keeper) : new Map<string, string>();
-  const cookies: ModuleCookie[] = [];
+  // After a withdrawal (the revocation marker), values saved before it are never restored: the keeper and the backups
+  // are rewritten with the browser's present values, or deleted.
+  const saved = restoring && storage.revoked !== true ? savedValues(header, restorable, keeper) : new Map<string, string>();
+  // The copies the browser sent are deleted first, ahead of any rewrite, on every domain they could be on, so none set on
+  // another domain outlives the marker: with a `domain` of `auto` (or none, under SID_COOKIE_DOMAIN=auto), core sends
+  // the deletion to each; on a fixed domain, core deletes a host-only copy (from a host-only setup before) too.
+  const cookies: ModuleCookie[] = storage.revoked === true ? savedCopies(config).filter(c => rawCookieValue(header, c.name) !== undefined) : [];
+  // A deletion of the keeper or a backup, unless it's among those.
+  const drop = (deletion: ModuleCookie): void => {
+    if (!cookies.some(c => c.name === deletion.name && c.maxAgeSeconds === 0)) cookies.push(deletion);
+  };
   const save: [string, string][] = [];
   const nowSeconds = Math.floor(Date.now() / 1000);
   for (const cookie of configured) {
@@ -538,10 +547,10 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
         cookies.push(backupCookie(cookie, keeper, value, keeper.maxAgeDays * 86_400));
         cookies.push(...hostOnlyDuplicate(header, backupName(cookie, keeper), true, effectiveDomain(backupDomainSetting(cookie, keeper), cookieDomain, autoCookieDomain), false));
       } else if (sentBackups.includes(cookie)) {
-        cookies.push(backupCookie(cookie, keeper, '', 0));
+        drop(backupCookie(cookie, keeper, '', 0));
       }
     }
-    if (kept !== undefined) cookies.push(keeperCookie(keeper, '', 0));
+    if (kept !== undefined) drop(keeperCookie(keeper, '', 0));
     return cookies.length === 0 ? undefined : { cookies };
   }
   // Rewritten on every call, so its expiry is refreshed with the cookies it keeps. With nothing to keep, a keeper the
@@ -551,7 +560,7 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
     cookies.push(keeperCookie(keeper, encoded, keeper.maxAgeDays * 86_400));
     cookies.push(...hostOnlyDuplicate(header, keeper.cookie, true, effectiveDomain(keeper.domain, cookieDomain, autoCookieDomain), false));
   }
-  else if (kept !== undefined) cookies.push(keeperCookie(keeper, '', 0));
+  else if (kept !== undefined) drop(keeperCookie(keeper, '', 0));
   // A per-cookie backup goes once its value is in the keeper. One whose value didn't fit (the keeper's 4096 bytes are
   // shared) is kept, and refreshed, so switching modes loses nothing; one with nothing to keep is deleted.
   const inKeeper = decodeKeeper(encoded === '' ? undefined : encoded);
@@ -559,9 +568,15 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
   for (const cookie of sentBackups) {
     const value = cookie.restore ? values.get(cookie.name) : undefined;
     if (value !== undefined && !inKeeper.has(cookie.name)) cookies.push(backupCookie(cookie, keeper, value, keeper.maxAgeDays * 86_400));
-    else cookies.push(backupCookie(cookie, keeper, '', 0));
+    else drop(backupCookie(cookie, keeper, '', 0));
   }
   return cookies.length === 0 ? undefined : { cookies };
+}
+
+/** Deletions of the keeper's store in both forms, whichever is configured: either may be left from before a mode change. */
+function savedCopies(config: Readonly<Record<string, unknown>>): ModuleCookie[] {
+  const { cookies, keeper } = reflectModuleConfig(config);
+  return [keeperCookie(keeper, '', 0), ...cookies.filter(c => keeper.backedUp.includes(c.name)).map(c => backupCookie(c, keeper, '', 0))];
 }
 
 /**
@@ -576,12 +591,9 @@ export const reflectModule: EdgeModule = defineModule({
   // Only cookies the publisher marked: by default, opting out of the SharedID leaves other parties' cookies alone. The
   // keeper is this worker's own, so it's always deleted (core deletes only cookies the browser sent).
   optOutCookies: config => {
-    const { cookies, keeper } = reflectModuleConfig(config);
-    // The keeper's store in both forms, whichever is configured: either may be left from before a mode change.
-    return [
-      ...cookies.filter(c => c.deleteOnOptOut).map(c => moduleCookie(c, '', 0)),
-      keeperCookie(keeper, '', 0),
-      ...cookies.filter(c => keeper.backedUp.includes(c.name)).map(c => backupCookie(c, keeper, '', 0))
-    ];
-  }
+    const { cookies } = reflectModuleConfig(config);
+    return [...cookies.filter(c => c.deleteOnOptOut).map(c => moduleCookie(c, '', 0)), ...savedCopies(config)];
+  },
+  // With the revocation marker on a request it didn't run on (SID_SYNC_MODULES), or failed on: the keeper and backups.
+  revokedCookies: savedCopies
 });

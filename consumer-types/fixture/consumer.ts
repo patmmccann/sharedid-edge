@@ -62,6 +62,7 @@ import {
   settingsFromEnv,
   type EnvSettings,
   type ResolveConfigOptions,
+  REVOKED_COOKIE,
   skipsBot,
   splitHeaders,
   withPublicOrigin,
@@ -101,6 +102,9 @@ const geo: EdgeModule = defineModule({
     if (!storage.allowed) {
       const reason: string = storage.reason;
       if (reason === '') return undefined;
+    } else {
+      const revoked: true | undefined = storage.revoked;
+      if (revoked === true && context.cookies.has(REVOKED_COOKIE)) return undefined;
     }
     const denial: PreciseLocationDenial | undefined = preciseLocationDenial(context.consent);
     const lat: number | undefined = denial === undefined ? context.platform.latitude : undefined;
