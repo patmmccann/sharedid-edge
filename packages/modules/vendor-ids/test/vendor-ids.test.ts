@@ -121,6 +121,24 @@ describe('the EIDs', () => {
     expect(vendorEids(await v1('/_sid/v1', `__uid2_advertising_token=${expired}; __uid_2=${sdk}`, {}, { uid2: {} }))).toEqual([{ source: 'uidapi.com', uids: [{ id: UID2_SDK, atype: 3 }] }]);
   });
 
+  it('reads every copy of a repeated cookie, an opt-out in any copy leaving the vendor out, in either order', async () => {
+    const uid2OptOut = encodeURIComponent(JSON.stringify({ latestToken: 'optout' }));
+    const tdidOptOut = encodeURIComponent(JSON.stringify({ TDID: '00000000-0000-0000-0000-000000000000' }));
+    const pairs: readonly (readonly [string, string, string])[] = [
+      ['cto_bidid', CRITEO, '0'],
+      ['pbjs-unifiedid', unifiedCookie, tdidOptOut],
+      ['id5id', id5Cookie, '0'],
+      ['id5id', id5IdsCookie, id5Ids({ privacy: { id5_consent: false } })],
+      ['__uid2_advertising_token', uid2Cookie, uid2OptOut]
+    ];
+    for (const [name, id, optOut] of pairs) {
+      expect(vendorEids(await v1('/_sid/v1', `${name}=${id}; ${name}=${optOut}`))).toEqual([]);
+      expect(vendorEids(await v1('/_sid/v1', `${name}=${optOut}; ${name}=${id}`))).toEqual([]);
+    }
+    // A copy with no usable value doesn't hide one with an ID.
+    expect(vendorEids(await v1('/_sid/v1', `id5id=not-json; id5id=${id5Cookie}`, {}, { id5: {} }))).toEqual([ID5_EID]);
+  });
+
   it('is empty without vendor cookies', async () => {
     const payload = await v1('/_sid/v1', '');
     expect(vendorEids(payload)).toEqual([]);
@@ -143,6 +161,25 @@ describe('vendorUid', () => {
     expect(vendorUid('id5', id5Ids({ universal_uid: ID5 }, 42), NOW)).toEqual({ id: ID5 });
     expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ ids: { other: id5Entry(ID5) } })), NOW)).toBeUndefined();
     expect(vendorUid('id5', encodeURIComponent(JSON.stringify({ ids: { id5id: { eid: { uids: [] } } } })), NOW)).toBeUndefined();
+  });
+
+  it('reads ID5\'s answers keyed by partner under pbjs', () => {
+    const partnerCookie = (pbjs: unknown, fields: Record<string, unknown> = {}): string => encodeURIComponent(JSON.stringify({ ...fields, pbjs }));
+    expect(vendorUid('id5', partnerCookie({ 173: { universal_uid: ID5, signature: 'sig', ext: { linkType: 2 } } }), NOW)).toEqual({ id: ID5, ext: { linkType: 2 } });
+    expect(vendorUid('id5', partnerCookie({ 173: { ids: { id5id: id5Entry(ID5) } } }), NOW)).toEqual({ id: ID5, ext: { linkType: 2 } });
+    // The object's own answer comes first, then the first partner with an ID.
+    expect(vendorUid('id5', partnerCookie({ 173: { universal_uid: 'ID5*partner' } }, { universal_uid: ID5 }), NOW)).toEqual({ id: ID5 });
+    expect(vendorUid('id5', partnerCookie({ 1: { signature: 'sig' }, 173: { universal_uid: ID5 } }), NOW)).toEqual({ id: ID5 });
+    // Any partner's opt-out is an opt-out, whatever the others hold.
+    expect(vendorUid('id5', partnerCookie({ 173: { universal_uid: '0' } }), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', partnerCookie({ 173: { universal_uid: ID5 }, 174: { universal_uid: '0' } }), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', partnerCookie({ 173: { universal_uid: ID5, privacy: { id5_consent: false } } }), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', partnerCookie({ 173: { universal_uid: ID5, ab_testing: { result: 'control' } } }), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', partnerCookie({ 173: { ids: { id5id: id5Entry('0') } } }), NOW)).toBe(OPT_OUT);
+    expect(vendorUid('id5', partnerCookie({ 173: { universal_uid: '0' } }, { universal_uid: ID5 }), NOW)).toBe(OPT_OUT);
+    // Partner entries that aren't answers give nothing.
+    expect(vendorUid('id5', partnerCookie({ 173: 'ID5*not-an-answer' }), NOW)).toBeUndefined();
+    expect(vendorUid('id5', partnerCookie([{ universal_uid: ID5 }]), NOW)).toBeUndefined();
   });
 
   it('takes each of ID5\'s opt-outs in the ids format for an opt-out', () => {

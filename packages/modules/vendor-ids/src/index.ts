@@ -1,6 +1,6 @@
-import { defineModule, type ConsentContext, type EdgeModule, type Eid, type ModuleContext, type ModuleResult, type StorageDecision } from '@sharedid-edge/core';
+import { cookieValues, defineModule, type ConsentContext, type EdgeModule, type Eid, type ModuleContext, type ModuleResult, type StorageDecision } from '@sharedid-edge/core';
 import { gppSignal } from '@sharedid-edge/module-gpp';
-import { cookieJsonObject } from '@sharedid-edge/module-reflect';
+import { cookieJsonObject, id5Answers } from '@sharedid-edge/module-reflect';
 
 /**
  * The `vendor-ids` module returns IDs that ad tech vendors already keep in first-party cookies on the publisher's site
@@ -242,15 +242,33 @@ export function id5Eids(value: unknown): readonly Eid[] | typeof OPT_OUT | undef
   return eids.length === 0 ? undefined : eids;
 }
 
+/** The first UID of `values`, unless one of them is `OPT_OUT`, which wins wherever it is. */
+function firstUnlessOptOut(values: Iterable<VendorCookie>): VendorCookie {
+  let found: Uid | undefined;
+  for (const value of values) {
+    if (value === OPT_OUT) return OPT_OUT;
+    found ??= value;
+  }
+  return found;
+}
+
 /**
- * The ID5 ID in the JSON object Prebid.js's `id5IdSystem` stores, read with `id5Eids`: the first UID of
- * `ids.id5id.eid` (ID5's current format), else the legacy `universal_uid`, with `ext.linkType` when ID5 sent one. An
- * opt-out for ID5's opt-out (`universal_uid` `"0"`, `privacy.id5_consent` `false`, or an `ids.id5id` UID of `"0"`),
- * and for a visitor in an A/B test's control group, to whom Prebid.js doesn't expose the ID either.
+ * The ID5 ID in the JSON object Prebid.js's `id5IdSystem` stores: the object's own answer, else the first partner's
+ * answer under `pbjs` (`{"pbjs":{"<partner>":{…}}}`, read with `reflect`'s `id5Answers`). An opt-out in any of them
+ * is an opt-out.
  */
 function id5Id(text: string): VendorCookie {
   const object = cookieJsonObject(text);
-  if (object === undefined) return undefined;
+  return object === undefined ? undefined : firstUnlessOptOut(id5Answers(object).map(id5AnswerId));
+}
+
+/**
+ * The ID5 ID in one ID5 answer, read with `id5Eids`: the first UID of `ids.id5id.eid` (ID5's current format), else the
+ * legacy `universal_uid`, with `ext.linkType` when ID5 sent one. An opt-out for ID5's opt-out (`universal_uid` `"0"`,
+ * `privacy.id5_consent` `false`, or an `ids.id5id` UID of `"0"`), and for a visitor in an A/B test's control group, to
+ * whom Prebid.js doesn't expose the ID either.
+ */
+function id5AnswerId(object: Readonly<Record<string, unknown>>): VendorCookie {
   const abTesting = object['ab_testing'];
   if (isRecord(abTesting) && abTesting['result'] === 'control') return OPT_OUT;
   const ids = object['ids'];
@@ -309,28 +327,24 @@ export function vendorUid(vendor: Vendor, raw: string, now: number): VendorCooki
 
 /**
  * A vendor's UID from its cookies, in order: the first with an ID, unless one of them holds the vendor's opt-out, which
- * leaves the vendor out whichever cookie it's in.
+ * leaves the vendor out whichever cookie it's in. Every copy of a cookie the header repeats (a host-only copy and a
+ * domain copy, say) is read, so an opt-out in any copy counts.
  */
-function vendorCookiesUid(vendor: Vendor, names: readonly string[], cookies: ReadonlyMap<string, string>, now: number): Uid | undefined {
-  let found: Uid | undefined;
-  for (const name of names) {
-    const raw = cookies.get(name);
-    const value = raw === undefined ? undefined : vendorUid(vendor, raw, now);
-    if (value === OPT_OUT) return undefined;
-    found ??= value;
-  }
-  return found;
+function vendorCookiesUid(vendor: Vendor, names: readonly string[], cookieHeader: string | null, now: number): Uid | undefined {
+  const found = firstUnlessOptOut(names.flatMap(name => cookieValues(cookieHeader, name).map(raw => vendorUid(vendor, raw, now))));
+  return found === OPT_OUT ? undefined : found;
 }
 
-function run({ config, consent, cookies, storage }: ModuleContext): ModuleResult | undefined {
+function run({ config, consent, cookies, request, storage }: ModuleContext): ModuleResult | undefined {
   const settings = vendorIdsSettings(config);
   if (requestDenial(storage, consent, cookies) !== undefined) return undefined;
   const now = Date.now();
+  const cookieHeader = request.headers.get('Cookie');
   const eids: Eid[] = [];
   for (const vendor of VENDORS) {
     const names = settings[vendor];
     if (names === undefined || vendorDenial(vendor, consent) !== undefined) continue;
-    const found = vendorCookiesUid(vendor, names, cookies, now);
+    const found = vendorCookiesUid(vendor, names, cookieHeader, now);
     if (found === undefined) continue;
     const { source, atype } = VENDOR_SPECS[vendor];
     eids.push({ source, uids: [{ id: found.id, atype, ...(found.ext === undefined ? {} : { ext: found.ext }) }] });

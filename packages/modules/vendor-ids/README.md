@@ -66,7 +66,7 @@ The two modules divide the work: `vendor-ids` returns the IDs, `reflect` keeps t
 | --- | --- | --- | --- | --- | --- | --- |
 | Criteo | `criteo` | `cto_bidid` | Prebid.js's `criteoIdSystem` | `criteo.com` | 1 | 91 |
 | Unified ID (The Trade Desk) | `unifiedid` | `pbjs-unifiedid` | Prebid.js's `unifiedIdSystem`, with cookie storage under that name | `adserver.org` | 1 | 21 |
-| ID5 | `id5` | `id5id` | Prebid.js's `id5IdSystem`, with cookie storage (`ids.id5id.eid`, or `universal_uid`) | `id5-sync.com` | 1 | 131 |
+| ID5 | `id5` | `id5id` | Prebid.js's `id5IdSystem`, with cookie storage (`ids.id5id.eid`, or `universal_uid`, at the top level or in a partner's answer under `pbjs`) | `id5-sync.com` | 1 | 131 |
 | UID2 | `uid2` | `__uid2_advertising_token`, then `__uid_2` | Prebid.js's `uid2IdSystem` with `storage: 'cookie'`; the UID2 SDK with cookie storage | `uidapi.com` | 3 | none |
 
 The `source`, `atype` and `ext` match what Prebid.js's User ID modules put in bid requests: the Unified ID's UID has `ext.rtiPartner` `TDID`, and ID5's has `ext.linkType` when ID5 sent one.
@@ -152,9 +152,9 @@ With a TC string, wherever the visitor is, each vendor is checked on its own: it
 
 ## Opt-outs
 
-A cookie holding a vendor's opt-out is never returned as an ID, and it rules that vendor out for the request: another of the vendor's cookies (UID2's second cookie, or a name you added in `cookies`) isn't used instead. Opt-outs are:
+A cookie holding a vendor's opt-out is never returned as an ID, and it rules that vendor out for the request: another of the vendor's cookies (UID2's second cookie, or a name you added in `cookies`) isn't used instead. The browser can send two copies of one cookie (a host-only copy and a domain copy, say): an opt-out in either rules the vendor out too. Opt-outs are:
 
-- `id5id` with `universal_uid` `"0"`, an `ids.id5id` UID of `"0"`, or `privacy.id5_consent` `false`; and an ID5 visitor in an A/B test's control group, to whom Prebid.js doesn't expose the ID either;
+- `id5id` with `universal_uid` `"0"`, an `ids.id5id` UID of `"0"`, or `privacy.id5_consent` `false`, at the top level or in any partner's answer under `pbjs` (`{"pbjs":{"173":{…}}}`); and an ID5 visitor in an A/B test's control group, to whom Prebid.js doesn't expose the ID either;
 - a UID2 `optout` (Prebid.js's `latestToken`, or the SDK's identity or status);
 - an all-zero Unified ID (`00000000-0000-0000-0000-000000000000`);
 - any cookie whose value is `0`, and a Criteo `criteoId` of `0`.
