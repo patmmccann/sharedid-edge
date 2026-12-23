@@ -27,7 +27,7 @@ export interface VendorSpec {
  * Each vendor's EID `source` and `atype`, as Prebid.js's User ID modules give them, its TCF vendor ID, and the cookies
  * those modules (or the vendor's own SDK) write: Criteo's `criteoIdSystem` (`cto_bidid`); The Trade Desk's
  * `unifiedIdSystem` (the storage name is the publisher's choice; `pbjs-unifiedid` is the one Prebid.js's documentation
- * uses); ID5's `id5IdSystem` (`id5id`); UID2's `uid2IdSystem` with `storage: 'cookie'` (`__uid2_advertising_token`) and
+ * uses); ID5's `id5IdSystem` (`id5id`); UID2's `uid2IdSystem` with `params.storage: 'cookie'` (`__uid2_advertising_token`) and
  * the UID2 SDK (`__uid_2`).
  */
 export const VENDOR_SPECS: Readonly<Record<Vendor, VendorSpec>> = Object.freeze({

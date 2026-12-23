@@ -36,7 +36,7 @@ The cookies come from earlier page views: Prebid.js's User ID modules (with cook
 ## Limits
 
 - **No cookie, no ID.** It returns only what a cookie on your domain already holds. A visitor who has never loaded a page that runs the vendor's Prebid.js module or SDK has no ID here. A setup with no page-side ID modules at all gets nothing from it; for ID5, the [`id5` vendor module](../../vendor-modules/id5/README.md) fetches the ID server-to-server instead.
-- **Cookies only.** IDs Prebid.js keeps in `localStorage` (the default for several modules, including ID5 and UID2) are invisible to the worker. Set that module's `storage.type` to `cookie` or `cookie&html5`.
+- **Cookies only.** IDs Prebid.js keeps in `localStorage` (the default for several modules, including ID5 and UID2) are invisible to the worker. For ID5, set the module's `storage.type` to `cookie` or `cookie&html5`; for UID2, set `params.storage: 'cookie'` (UID2 manages its own storage and doesn't read `storage.type`).
 - **It doesn't keep the cookies alive.** It sets no cookies, so it doesn't change their lifetime. Safari caps cookies written by script at 7 days: a visitor who comes back after more than a week usually has no vendor cookie left, and gets no vendor EID until a page writes one again. Add [`reflect`](#keeping-the-cookies-in-safari-add-reflect) for that.
 - **No refresh.** An ID is returned as the cookie holds it. An expired UID2 token is skipped, not refreshed; refreshing it is the UID2 SDK's job, or Prebid.js's on the next page view.
 - **Only the cookies the request carries.** The cookie must be on a domain the worker's host shares (your registrable domain, as Prebid.js writes them), and a cross-origin `fetch` from a page needs `credentials: 'include'`. A server call must forward the visitor's `Cookie` header.
@@ -67,11 +67,17 @@ The two modules divide the work: `vendor-ids` returns the IDs, `reflect` keeps t
 | Criteo | `criteo` | `cto_bidid` | Prebid.js's `criteoIdSystem` | `criteo.com` | 1 | 91 |
 | Unified ID (The Trade Desk) | `unifiedid` | `pbjs-unifiedid` | Prebid.js's `unifiedIdSystem`, with cookie storage under that name | `adserver.org` | 1 | 21 |
 | ID5 | `id5` | `id5id` | Prebid.js's `id5IdSystem`, with cookie storage (`ids.id5id.eid`, or `universal_uid`, at the top level or in a partner's answer under `pbjs`) | `id5-sync.com` | 1 | 131 |
-| UID2 | `uid2` | `__uid2_advertising_token`, then `__uid_2` | Prebid.js's `uid2IdSystem` with `storage: 'cookie'`; the UID2 SDK with cookie storage | `uidapi.com` | 3 | none |
+| UID2 | `uid2` | `__uid2_advertising_token`, then `__uid_2` | Prebid.js's `uid2IdSystem` with `params.storage: 'cookie'`; the UID2 SDK with cookie storage | `uidapi.com` | 3 | none |
 
 The `source`, `atype` and `ext` match what Prebid.js's User ID modules put in bid requests: the Unified ID's UID has `ext.rtiPartner` `TDID`, and ID5's has `ext.linkType` when ID5 sent one.
 
-Only cookies reach the worker. A vendor ID that Prebid.js keeps in `localStorage` (the default for several modules, including ID5 and UID2) is invisible to it: set that module's `storage.type` to `cookie` (or `cookie&html5`) if you want the ID here. When your Prebid.js configuration uses another storage name, list it in `cookies` (below).
+Only cookies reach the worker. A vendor ID that Prebid.js keeps in `localStorage` (the default for several modules, including ID5 and UID2) is invisible to it. For most modules, set `storage.type` to `cookie` (or `cookie&html5`) if you want the ID here; UID2 instead takes `params.storage: 'cookie'`, which writes `__uid2_advertising_token`:
+
+```js
+pbjs.setConfig({ userSync: { userIds: [{ name: 'uid2', params: { storage: 'cookie' /* and your token settings */ } }] } });
+```
+
+When your Prebid.js configuration uses another storage name, list it in `cookies` (below).
 
 Yahoo ConnectID isn't read: its opt-out is kept in `localStorage` only, where the worker can't see it.
 
