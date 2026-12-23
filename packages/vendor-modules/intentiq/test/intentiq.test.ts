@@ -462,6 +462,15 @@ describe('the revocation marker (_pubcid_rv)', () => {
     expect(caches(response)).toEqual([`${IIQ_COOKIE}=`]);
   });
 
+  it.each([
+    ['a /v1 without a client IP', '/_sid/v1', {}],
+    ['a /sync it doesn\'t run on', '/_sid/sync', { SID_SYNC_MODULES: 'none' }]
+  ])('deletes a host-only cache too on a fixed SID_COOKIE_DOMAIN (%s), so one left from a host-only setup returns nothing', async (_name, path, env) => {
+    const response = await call(handler(iiqStub().send, {}, { SID_COOKIE_DOMAIN: 'example.com', ...env }), path, { Cookie: `${cached}; _pubcid_rv=1` }, {});
+    const lines = response.headers.getSetCookie().filter(line => line.startsWith(`${IIQ_COOKIE}=`));
+    expect(lines.map(line => `${line.split(';')[0] ?? ''} ${/; Domain=([^;]+)/.exec(line)?.[1] ?? 'host-only'}`)).toEqual([`${IIQ_COOKIE}= example.com`, `${IIQ_COOKIE}= host-only`]);
+  });
+
   it('uses the cache as usual without it', async () => {
     const response = await call(handler(iiqStub().send), '/_sid/v1', { Cookie: cached });
     expect(iiqEids(await response.json() as PayloadV1)).toEqual([OLD_EID]);

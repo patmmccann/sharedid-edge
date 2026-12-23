@@ -280,6 +280,16 @@ function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, in
           state = NO_ID;
         }
 
+        // With the marker, a module's saved copy (its `revokedCookies`) deleted on a fixed domain is deleted host-only
+        // too: one left host-only by an earlier host-only setup would otherwise outlive the marker. (Deletions on
+        // `auto` already go to every domain.)
+        const saved = revoked ? new Set(revokedCookies(registry, config).map(cookie => cookie.name)) : undefined;
+        const cookieLines = saved === undefined ? moduleCookieLines : (cookie: ModuleCookie): string[] => {
+          const lines = moduleCookieLines(cookie);
+          const fixed = cookie.hostOnly !== true && cookie.domain !== AUTO_COOKIE_DOMAIN && !(auto && cookie.domain === undefined) && (cookie.domain ?? config.cookieDomain) !== undefined;
+          return fixed && cookie.maxAgeSeconds === 0 && saved.has(cookie.name) ? [...lines, serializeModuleCookie({ ...cookie, hostOnly: true }, config, secure, date, autoDomain)] : lines;
+        };
+
         const setCookies: string[] = [];
         if (state.id !== undefined) {
           setCookies.push(...idCookies(config, state.id, secure, date),
@@ -296,14 +306,14 @@ function configuredHandler(options: HandlerOptions, base: SharedIdEdgeConfig, in
         // failed are deleted here.
         if (revoked) {
           setCookies.push(
-            ...revokedCookies(registry, config, modules.reports).filter(cookie => cookies.has(cookie.name)).flatMap(moduleCookieLines),
+            ...revokedCookies(registry, config, modules.reports).filter(cookie => cookies.has(cookie.name)).flatMap(cookieLines),
             ...domains().map(domain => serializeCookie(REVOKED_COOKIE, '', { ...cookieOptions(config, secure, false), maxAgeSeconds: 0, domain }, date))
           );
         }
 
         const response = route === ROUTES.sync
-          ? syncResponse({ modules, state, allowed: decision.allowed, config, moduleCookieLines })
-          : payloadResponse({ request, modules, traffic, state, config, moduleCookieLines });
+          ? syncResponse({ modules, state, allowed: decision.allowed, config, moduleCookieLines: cookieLines })
+          : payloadResponse({ request, modules, traffic, state, config, moduleCookieLines: cookieLines });
         // Which domain auto chose, or why it fell back to host-only.
         if (auto) response.headers.set('X-SharedID-Cookie-Domain', autoDomain ?? (cookieDomainParam !== null ? 'host-only: cookie_domain not this host or a parent' : 'host-only: no cookie_domain'));
         if (!decision.allowed) response.headers.set('X-SharedID-Status', `denied: ${decision.reason}`);

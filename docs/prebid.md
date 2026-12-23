@@ -71,14 +71,14 @@ The snippets below and in [server-side GTM](sgtm.md#option-a-add-the-sharedid-to
 
 ### When the visitor withdraws consent or opts out: leave the revocation marker
 
-Script can delete `_pubcid`, but not the worker's `HttpOnly` recovery copy, `_pubcid_sv`, or the copies the [`reflect` module](../packages/modules/reflect/README.md) keeps. They're inert while nothing calls the worker, but if the visitor later opts back in or consents again, the next sync would restore the old ID from them. So when consent is withdrawn, or on an opt-out written by script, delete `_pubcid` and set the revocation marker `_pubcid_rv`, with the lifetime of the recovery copy (`SID_MAX_AGE_DAYS`) and on the same domain (`SID_COOKIE_DOMAIN`). Don't call the worker:
+Script can delete `_pubcid`, but not the worker's `HttpOnly` recovery copy, `_pubcid_sv`, or the copies the [`reflect` module](../packages/modules/reflect/README.md) keeps. They're inert while nothing calls the worker, but if the visitor later opts back in or consents again, the next sync would restore the old ID from them. So when consent is withdrawn, or on an opt-out written by script, delete `_pubcid` and set the revocation marker `_pubcid_rv` on the same domain (`SID_COOKIE_DOMAIN`), for 400 days. That's the longest any of the copies can last (`SID_MAX_AGE_DAYS` and the `reflect` keeper's `maxAgeDays` are at most 400, and the keeper's default is 400), so the marker outlives them all. Don't shorten it to `SID_MAX_AGE_DAYS`: a keeper or backup that outlives the marker would be restored. Don't call the worker:
 
 ```js
 // From your CMP's withdrawal callback, or next to an opt-out set by script. 'example.com' is SID_COOKIE_DOMAIN.
 function sidRevoke() {
   const attributes = '; Path=/; Domain=example.com; SameSite=Lax; Secure';
   document.cookie = '_pubcid=; Max-Age=0' + attributes;
-  document.cookie = '_pubcid_rv=1; Max-Age=' + 365 * 86400 + attributes;   // SID_MAX_AGE_DAYS
+  document.cookie = '_pubcid_rv=1; Max-Age=' + 400 * 86400 + attributes;   // the longest any copy lasts
   try { localStorage.removeItem('_pubcid'); localStorage.removeItem('_pubcid_exp'); } catch (e) {}
 }
 ```

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHandler, defineModule, MAX_COOKIE_BYTES, MAX_URL_BYTES, resolveConfig, type HandlerOptions, type PayloadV1, type RateLimitRequest } from '../src/index.js';
+import { createHandler, defineModule, MAX_COOKIE_BYTES, MAX_URL_BYTES, resolveConfig, type HandlerOptions, type ModuleCookie, type PayloadV1, type RateLimitRequest } from '../src/index.js';
 import { cookieNamed, publisherTc, setCookies, tcString } from './helpers.js';
 
 const UUID = 'c29cb2ae-769d-42f6-891a-f53cadee823d';
@@ -315,6 +315,20 @@ describe('the revocation marker (_pubcid_rv)', () => {
     expect(names(await handler({ SID_MODULES: 'keeper' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: 'kept=x; _pubcid_rv=1' })))).toEqual(['_pubcid_rv']);
     expect(names(await handler({ SID_MODULES: 'keeper', SID_SYNC_MODULES: 'none' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: 'kept=x' })))).toEqual([]);
     expect(names(await handler({ SID_MODULES: 'keeper', SID_SYNC_MODULES: 'none' }, { modules: [quiet] })(get('/_sid/sync', { Cookie: '_pubcid_rv=1' })))).toEqual(['_pubcid_rv']);
+  });
+
+  it('on a fixed SID_COOKIE_DOMAIN, deletes a saved copy host-only too, whether the module deletes it or core does, and nothing else', async () => {
+    const deletion = (name: string): ModuleCookie => ({ name, value: '', maxAgeSeconds: 0, httpOnly: true });
+    const keeper = defineModule({ name: 'keeper', routes: ['v1', 'sync'], run: () => ({ cookies: [deletion('kept'), deletion('other')] }), revokedCookies: () => [deletion('kept')] });
+    const where = (response: Response): string[] => setCookies(response).filter(c => c.name === 'kept' || c.name === 'other').map(c => `${c.name} ${c.attributes.get('domain') ?? 'host-only'}`);
+    const env = { SID_COOKIE_DOMAIN: 'example.com', SID_MODULES: 'keeper' };
+    const call = async (extra: Record<string, string>, cookie: string): Promise<Response> => handler({ ...env, ...extra }, { modules: [keeper] })(get('/_sid/sync', { Cookie: cookie }));
+    // The module ran and deleted its saved copy (and another cookie, deleted on the domain only).
+    expect(where(await call({}, 'kept=x; other=y; _pubcid_rv=1'))).toEqual(['kept example.com', 'kept host-only', 'other example.com']);
+    // It didn't run: core deletes the saved copy.
+    expect(where(await call({ SID_SYNC_MODULES: 'none' }, 'kept=x; _pubcid_rv=1'))).toEqual(['kept example.com', 'kept host-only']);
+    // Without the marker, the module's deletion only.
+    expect(where(await call({}, 'kept=x; other=y'))).toEqual(['kept example.com', 'other example.com']);
   });
 
   it('restores from the recovery copy as usual without the marker', async () => {

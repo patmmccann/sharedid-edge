@@ -243,6 +243,7 @@ export interface EdgeModule {
    * `SID_MODULE_CONFIG` entry. On a `/sync` or `/v1` request with the revocation marker, core deletes those the browser
    * sent for each module in `SID_MODULES` that didn't run there or failed (not on that route, `SID_SYNC_MODULES`, an
    * error or a time-out), since the marker is deleted with that response and nothing saved before it may come back.
+   * With the marker, a deletion of one of these on a fixed domain, by the module or by core, also goes host-only.
    * Each must have `maxAgeSeconds: 0`.
    */
   revokedCookies?(config: Readonly<Record<string, unknown>>): readonly ModuleCookie[];
@@ -341,9 +342,10 @@ export function optOutCookies(registry: ModuleRegistry, config: SharedIdEdgeConf
 
 /**
  * The saved copies (`revokedCookies`) of the modules in `SID_MODULES` that didn't run, or failed, on a request with the
- * revocation marker: `reports` is that request's module reports.
+ * revocation marker: `reports` is that request's module reports. Without `reports`, those of every module in
+ * `SID_MODULES`.
  */
-export function revokedCookies(registry: ModuleRegistry, config: SharedIdEdgeConfig, reports: Readonly<Record<string, ModuleReport>>): ModuleCookie[] {
+export function revokedCookies(registry: ModuleRegistry, config: SharedIdEdgeConfig, reports: Readonly<Record<string, ModuleReport>> = {}): ModuleCookie[] {
   const ran = (name: string): boolean => reports[name]?.status === 'ok' || reports[name]?.status === 'empty';
   const listed = config.modules.flatMap(name => ran(name) ? [] : [registry.get(name)].filter(m => m !== undefined));
   return deletions(listed, config, (module, settings) => module.revokedCookies?.(settings));

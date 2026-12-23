@@ -833,8 +833,8 @@ describe('the revocation marker (_pubcid_rv)', () => {
     const handler = createHandler({ config: resolveConfig(env), modules: [reflectModule] });
     const saved = keeper({ uid1: 'old' });
     const sync = await handler(new Request('https://www.example.com/_sid/sync', { headers: { Cookie: `_sid_keep=${saved}; _pubcid_rv=1` } }));
-    expect(sync.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => c?.startsWith('_sid_keep') === true || c?.startsWith('_pubcid_rv') === true)).toEqual(['_sid_keep=', '_pubcid_rv=']);
-    // The browser has neither now; /v1 has nothing to restore. Had the keeper survived, it would restore uid1=old.
+    expect(sync.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => c?.startsWith('_sid_keep') === true || c?.startsWith('_pubcid_rv') === true)).toEqual(['_sid_keep=', '_sid_keep=', '_pubcid_rv=']);
+    // The keeper is on example.com, so its deletion goes host-only too. The browser has neither now; /v1 has nothing to restore. Had the keeper survived, it would restore uid1=old.
     const v1 = await handler(new Request('https://www.example.com/_sid/v1'));
     expect(v1.headers.getSetCookie().filter(c => c.startsWith('uid1='))).toEqual([]);
   });

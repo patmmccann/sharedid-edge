@@ -507,11 +507,8 @@ function run({ request, storage, config, cookieDomain, autoCookieDomain }: Modul
   const saved = restoring && storage.revoked !== true ? savedValues(header, restorable, keeper) : new Map<string, string>();
   // The copies the browser sent are deleted first, ahead of any rewrite, on every domain they could be on, so none set on
   // another domain outlives the marker: with a `domain` of `auto` (or none, under SID_COOKIE_DOMAIN=auto), core sends
-  // the deletion to each; on a fixed domain, a host-only copy (from a host-only setup before) is deleted too.
-  const cookies: ModuleCookie[] = storage.revoked === true
-    ? savedCopies(config).filter(c => rawCookieValue(header, c.name) !== undefined).flatMap(c =>
-      c.hostOnly !== true && c.domain !== AUTO && (c.domain !== undefined || cookieDomain !== undefined) ? [c, { name: c.name, value: '', maxAgeSeconds: 0, httpOnly: c.httpOnly, hostOnly: true }] : [c])
-    : [];
+  // the deletion to each; on a fixed domain, core deletes a host-only copy (from a host-only setup before) too.
+  const cookies: ModuleCookie[] = storage.revoked === true ? savedCopies(config).filter(c => rawCookieValue(header, c.name) !== undefined) : [];
   // A deletion of the keeper or a backup, unless it's among those.
   const drop = (deletion: ModuleCookie): void => {
     if (!cookies.some(c => c.name === deletion.name && c.maxAgeSeconds === 0)) cookies.push(deletion);

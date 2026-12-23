@@ -93,7 +93,7 @@ Expired EIDs are never returned: IntentIQ's resolved IDs change, so the module k
 
 `/_sid/optout` deletes the cache cookie too, whether or not `intentiq` is in `SID_MODULES`.
 
-**After a withdrawal, the cache isn't used.** When the request carries the revocation marker, `_pubcid_rv`, which the page leaves when consent is withdrawn ([Consent and opt-out](../../../docs/consent.md#never-restored-across-a-withdrawal)), the cache is from before the withdrawal: the module deletes it, never returns its EIDs or sends IntentIQ's ID from it as `iiquid`, and asks IntentIQ afresh (or returns nothing when it can't). On a call it doesn't run on (`SID_SYNC_MODULES` leaves it out of `/_sid/sync`, say), the worker deletes the cache itself.
+**After a withdrawal, the cache isn't used.** When the request carries the revocation marker, `_pubcid_rv`, which the page leaves when consent is withdrawn ([Consent and opt-out](../../../docs/consent.md#never-restored-across-a-withdrawal)), the cache is from before the withdrawal: the module deletes it (on a fixed domain, host-only too, in case one is left from a host-only setup), never returns its EIDs or sends IntentIQ's ID from it as `iiquid`, and asks IntentIQ afresh (or returns nothing when it can't). On a call it doesn't run on (`SID_SYNC_MODULES` leaves it out of `/_sid/sync`, say), the worker deletes the cache itself.
 
 ## The request
 
