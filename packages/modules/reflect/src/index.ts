@@ -303,9 +303,10 @@ export function cookieTimestamp(format: TimestampFormat, value: string, nowSecon
 
 /**
  * The value parsed as a JSON object, percent-decoded first when it starts with an encoded `{` (as `encodeURIComponent`
- * writes it); undefined for anything else, or a value over 4096 characters. Never throws.
+ * writes it); undefined for anything else, or a value over 4096 characters. Never throws. Also used by the `vendor-ids`
+ * module to read vendor cookies.
  */
-function jsonObject(value: string): Readonly<Record<string, unknown>> | undefined {
+export function cookieJsonObject(value: string): Readonly<Record<string, unknown>> | undefined {
   if (value.length > MAX_KEEPER_COOKIE_BYTES) return undefined;
   let text = value;
   if (/^%7b/i.test(text)) {
@@ -331,6 +332,16 @@ function id5OptOut(answer: unknown): boolean {
   return answer['universal_uid'] === '0' || (isRecord(privacy) && privacy['id5_consent'] === false);
 }
 
+/**
+ * The ID5 answers an `id5id` cookie's JSON object holds: the object itself, then each object in its `pbjs` object,
+ * which keys answers by ID5 partner number (`{"pbjs":{"173":{"universal_uid":"ID5*…"}}}`). Also used by the
+ * `vendor-ids` module to read ID5's cookie.
+ */
+export function id5Answers(object: Readonly<Record<string, unknown>>): readonly Readonly<Record<string, unknown>>[] {
+  const pbjs = object['pbjs'];
+  return [object, ...(isRecord(pbjs) ? Object.values(pbjs).filter(isRecord) : [])];
+}
+
 /** The cookie names whose values are checked for their owner's opt-out marker (`isOptOutMarker`). */
 export const OPT_OUT_MARKER_COOKIES: readonly string[] = /* @__PURE__ */ Object.freeze(['id5id', '__uid_2']);
 
@@ -346,12 +357,11 @@ export function isOptOutMarker(name: string, value: string): boolean {
   switch (name) {
     case 'id5id': {
       if (value === '0') return true;
-      const answer = jsonObject(value);
-      const pbjs = answer?.['pbjs'];
-      return id5OptOut(answer) || (isRecord(pbjs) && Object.values(pbjs).some(id5OptOut));
+      const answer = cookieJsonObject(value);
+      return answer !== undefined && id5Answers(answer).some(id5OptOut);
     }
     case '__uid_2':
-      return jsonObject(value)?.['status'] === 'optout';
+      return cookieJsonObject(value)?.['status'] === 'optout';
     default:
       return false;
   }

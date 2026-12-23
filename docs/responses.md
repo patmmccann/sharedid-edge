@@ -169,6 +169,8 @@ With the [`bot` module](../packages/modules/bot/README.md) (`SID_MODULES=bot`), 
 }
 ```
 
+The opt-in [`vendor-ids` module](../packages/modules/vendor-ids/README.md) (`SID_MODULES=vendor-ids`) adds the IDs vendors already keep in first-party cookies (Criteo, Unified ID, ID5, UID2) to `eids`, after the SharedID's, each only when its vendor's consent allows it; its README has the response examples and consent rules.
+
 With the opt-in [`encrypted-ip` module](../packages/modules/encrypted-ip/README.md) (`SID_MODULES=encrypted-ip`), configured for Google and two Prebid Server hosts (the second host's key, with a `max-age` of an hour, fetched two hours earlier), and an IPv4 visitor, the address is returned **encrypted**, once per recipient, in `eip`, never in `ortb2`. Real output:
 
 ```json
@@ -198,7 +200,7 @@ With the opt-in [`encrypted-ip` module](../packages/modules/encrypted-ip/README.
 | --- | --- |
 | `v` | Payload version, `1`. |
 | `sharedid` | The SharedID. Absent when storage isn't allowed (opt-out, GPC, COPPA, a US Privacy opt-out of sale, consent), or for a bot with `SID_SKIP_BOTS`. |
-| `eids` | OpenRTB `user.ext.eids`: the SharedID as `pubcid.org` (`atype` 1), then any IDs from modules. `[]` when there are none. |
+| `eids` | OpenRTB `user.ext.eids`: the SharedID as `pubcid.org` (`atype` 1), then any IDs from modules, each with its vendor's `source` and `atype`. `[]` when there are none. |
 | `ortb2` | An OpenRTB 2.x first-party data fragment, merged from every module's output in `SID_MODULES` order, plus the traffic signal in `device.ext.traffic` (which the worker writes from every module's report and, on Cloudflare with Bot Management, the platform's verdict). Absent when there's nothing to return. Pass it to `pbjs.mergeConfig({ ortb2 })`. |
 | `eip` | The client IP encrypted per recipient, from the [`encrypted-ip`](../packages/modules/encrypted-ip/README.md) module: `google`, and `pbs` keyed by Prebid Server host (experimental), each `{ value, kid, stale? }`. Absent when there's none. Pass each value to its recipient only, never in `ortb2`. |
 | `ext.modules` | One entry per module in `SID_MODULES`: `ms` (time taken) and `status`: `ok` (it returned data), `empty` (nothing to add, for example consent rules out the IP), `skipped` (with a `reason`, such as `not installed` for a name the worker doesn't have), `error` or `timeout`. An optional `stale: true` flag marks missing or old reference data; usable last-good output may still contribute. A [forwarding module](modules.md#modules-that-forward-data) (`tag-gateway`) adds `forwards`: whether this visitor's requests to its paths are passed on, `true` or `false`, and nothing about them. Error details are never returned. See [Scheduled data updates](data-updates.md). |
