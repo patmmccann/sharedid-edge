@@ -12,14 +12,14 @@
 // the code that validates it (see PREVALIDATED). Only the modules SID_MODULES names are bundled. Snippets have no
 // environment variables or secrets, so changing a setting means rebuilding and redeploying, and the ec module (which needs a secret) can't be used. See README.md, "Worker or Snippet?".
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, relative, resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { ConfigError, forwardingPaths, settingsFromEnv } from '@sharedid-edge/core';
-import { readSettingsFile, SettingsFileError } from '../../../../scripts/settings-file.mjs';
+import { buildFailer, displayPath as show, readSettingsFile, SettingsFileError } from '../../../../scripts/settings-file.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 /** Cloudflare's limit on a Snippet's total package size. Measured on the minified file before gzip (the bytes you paste into the dashboard): the docs don't say whether the limit is compressed, and this is the safe reading. */
@@ -71,12 +71,8 @@ const configFile = resolve(ROOT, args.config);
 const outfile = resolve(ROOT, args.out);
 /** The snippet rule expression, written next to the Snippet. */
 const ruleFile = outfile.replace(/\.m?js$/, '.rule.txt');
-const show = path => relative(process.cwd(), path).split(sep).join('/');
 
-function fail(message, code = 1) {
-  console.error(`\nSnippet build failed: ${message}`);
-  process.exit(code);
-}
+const fail = buildFailer('Snippet');
 
 // 1. The configuration, validated as a deployment would validate it.
 let env;

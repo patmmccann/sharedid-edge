@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { locationInfo, preciseLocationDenial, type ConsentContext, type TcfConsents } from '../src/index.js';
+import { locationInfo, preciseLocationDenial, userDataDenial, type ConsentContext, type TcfConsents } from '../src/index.js';
 
 describe('locationInfo', () => {
   it('keeps every valid field, parsing coordinates as numbers', () => {
@@ -98,6 +98,15 @@ describe('preciseLocationDenial', () => {
     } finally {
       delete flags.__SID_NO_TCF__;
     }
+  });
+  it('starts with userDataDenial: GPC, COPPA, a US privacy opt-out, then a userData restriction, whatever the TC string says', () => {
+    const restricted = { userData: 'gcm: ad_user_data denied' };
+    expect(userDataDenial(consent({ gpc: true, coppa: true, usPrivacy: '1YYN', restricted }))).toBe('gpc');
+    expect(userDataDenial(consent({ coppa: true, usPrivacy: '1YYN', restricted }))).toBe('coppa');
+    expect(userDataDenial(consent({ usPrivacy: '1YYN', restricted }))).toBe('us-privacy');
+    expect(userDataDenial(consent({ restricted }))).toBe('gcm: ad_user_data denied');
+    expect(userDataDenial(consent({ gdprApplies: true, tcString: 'x' }))).toBeUndefined();
+    expect(userDataDenial(consent({ gdprApplies: true }))).toBeUndefined();
   });
   it('denies it with GPC, COPPA or a US privacy opt-out', () => {
     expect(preciseLocationDenial(consent({ gpc: true }))).toBe('gpc');

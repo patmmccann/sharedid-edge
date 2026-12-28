@@ -82,7 +82,9 @@ import {
   type SplitHeaders,
   type StorageDecision,
   type TrafficReport,
-  type TrafficSignal
+  type TrafficSignal,
+  type UserDataDenial,
+  userDataDenial
 } from '@sharedid-edge/core';
 
 export const staleResult: ModuleResult = { stale: true };
@@ -103,6 +105,8 @@ const geo: EdgeModule = defineModule({
       if (reason === '') return undefined;
     }
     const denial: PreciseLocationDenial | undefined = preciseLocationDenial(context.consent);
+    const userData: UserDataDenial | undefined = userDataDenial(context.consent);
+    if (userData !== undefined && denial === undefined) return undefined;
     const lat: number | undefined = denial === undefined ? context.platform.latitude : undefined;
     return country === undefined ? undefined : { ortb2: { device: { geo: { country, ...(lat === undefined ? {} : { lat }) } } } };
   }

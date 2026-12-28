@@ -129,7 +129,7 @@ const USE_PURPOSES: readonly number[] = [2, 3, 4, 5, 6, 7, 8, 9, 10];
  * string's, GPC's, COPPA's, a US Privacy opt-out of sale's or the opt-out's.
  */
 export function storageDecisionWith(config: Pick<SharedIdEdgeConfig, 'vendorId'>, consent: ConsentContext, signal?: ConsentSignal): StorageDecision {
-  if (signal === undefined || consent.gpc || consent.coppa || consent.usPrivacy?.charAt(2).toUpperCase() === 'Y') return storageDecision(config, consent);
+  if (signal === undefined || privacySignalDenial(consent) !== undefined) return storageDecision(config, consent);
   if (signal.consent === 'denied') return { allowed: false, reason: signal.reason };
   return consent.tcString === undefined ? { allowed: true } : storageDecision(config, consent);
 }
@@ -144,9 +144,8 @@ export function unreadableTcString(): string {
 }
 
 export function storageDecision(config: Pick<SharedIdEdgeConfig, 'vendorId'>, consent: ConsentContext): StorageDecision {
-  if (consent.gpc) return { allowed: false, reason: 'gpc' };
-  if (consent.coppa) return { allowed: false, reason: 'coppa' };
-  if (consent.usPrivacy?.charAt(2).toUpperCase() === 'Y') return { allowed: false, reason: 'us-privacy' };
+  const signal = privacySignalDenial(consent);
+  if (signal !== undefined) return { allowed: false, reason: signal };
   if (consent.tcString !== undefined) {
     const tcf = consent.tcf;
     if (tcf === undefined) return { allowed: false, reason: unreadableTcString() };
@@ -163,15 +162,38 @@ export function storageDecision(config: Pick<SharedIdEdgeConfig, 'vendorId'>, co
   return { allowed: true };
 }
 
+/** Why data about the visitor isn't sent on, whatever the TC string says; see `userDataDenial`. */
+export type UserDataDenial = 'gpc' | 'coppa' | 'us-privacy' | RestrictionReason;
+
+/**
+ * Why data about the visitor must not be sent on, whatever the TC string says, or undefined if nothing before TCF rules
+ * it out: Global Privacy Control, a request subject to COPPA, a `us_privacy` string that opts out of sale, then a
+ * consent module's `userData` restriction (`ConsentContext.restricted`), with its reason. `preciseLocationDenial` and
+ * the `ua` module's high-entropy check start with it, then add their own TCF rules.
+ */
+export function userDataDenial(consent: ConsentContext): UserDataDenial | undefined {
+  const signal = privacySignalDenial(consent);
+  if (signal === undefined && (globalThis as RestrictionsFlag).__SID_NO_CONSENT_RESTRICTIONS__ !== true && consent.restricted?.userData !== undefined) return consent.restricted.userData as RestrictionReason;
+  return signal;
+}
+
+/**
+ * The visitor's own signals that deny storage and data about them, in order:
+ * GPC, COPPA, a `us_privacy` opt-out of sale.
+ */
+function privacySignalDenial(consent: ConsentContext): 'gpc' | 'coppa' | 'us-privacy' | undefined {
+  return consent.gpc ? 'gpc' : consent.coppa ? 'coppa' : consent.usPrivacy?.charAt(2).toUpperCase() === 'Y' ? 'us-privacy' : undefined;
+}
+
 /** Why precise location data is left out; see `preciseLocationDenial`. */
-export type PreciseLocationDenial = 'gpc' | 'coppa' | 'us-privacy' | 'tcf: no TC string' | 'tcf: invalid TC string' | 'tcf: TC string not decoded (build without TCF)' | 'tcf: no opt-in to precise geolocation' | RestrictionReason;
+export type PreciseLocationDenial = UserDataDenial | 'tcf: no TC string' | 'tcf: invalid TC string' | 'tcf: TC string not decoded (build without TCF)' | 'tcf: no opt-in to precise geolocation';
 
 /**
  * Why data that locates the user precisely (a full IP address, coordinates, a postal code) must be left out, or
  * undefined if it may be sent. It's left out:
  *
- * - with Global Privacy Control, for a request subject to COPPA, or with a `us_privacy` string that opts out of sale;
- * - when a consent module restricts `userData` (`ConsentContext.restricted`), with its reason;
+ * - for any of `userDataDenial`'s reasons: Global Privacy Control, a request subject to COPPA, a `us_privacy` string
+ *   that opts out of sale, or a consent module's `userData` restriction (`ConsentContext.restricted`);
  * - when there is a TC string that is invalid, isn't decoded (a build without the TCF decoder, NO_TCF) or doesn't opt
  *   in to Special Feature 1 (use precise geolocation data), whatever `gdpr` says, or when GDPR applies and there is no
  *   TC string.
@@ -179,10 +201,8 @@ export type PreciseLocationDenial = 'gpc' | 'coppa' | 'us-privacy' | 'tcf: no TC
  * Modules send such data in full or not at all: truncating or rounding it isn't a substitute.
  */
 export function preciseLocationDenial(consent: ConsentContext): PreciseLocationDenial | undefined {
-  if (consent.gpc) return 'gpc';
-  if (consent.coppa) return 'coppa';
-  if (consent.usPrivacy?.charAt(2).toUpperCase() === 'Y') return 'us-privacy';
-  if ((globalThis as RestrictionsFlag).__SID_NO_CONSENT_RESTRICTIONS__ !== true && consent.restricted?.userData !== undefined) return consent.restricted.userData as RestrictionReason;
+  const denial = userDataDenial(consent);
+  if (denial !== undefined) return denial;
   if (consent.tcString !== undefined) {
     if (consent.tcf === undefined) return (globalThis as TcfFlag).__SID_NO_TCF__ === true ? TCF_NOT_DECODED : 'tcf: invalid TC string';
     if (!consent.tcf.specialFeatureOptIns.has(1)) return 'tcf: no opt-in to precise geolocation';
