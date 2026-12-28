@@ -20,11 +20,11 @@
 // <deploy* dir>, as for the regional bundle; see scripts/bundle-adapter.mjs.
 import { Buffer } from 'node:buffer';
 import { readdirSync, rmSync, statSync } from 'node:fs';
-import { basename, dirname, relative, resolve, sep } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ConfigError } from '@sharedid-edge/core';
 import { bundleAdapter } from '../../../../scripts/bundle-adapter.mjs';
-import { readSettingsFile, SettingsFileError } from '../../../../scripts/settings-file.mjs';
+import { buildFailer, displayPath as show, readSettingsFile, SettingsFileError } from '../../../../scripts/settings-file.mjs';
 import { edgeOptions } from '../dist/edge.js';
 
 const ROOT = dirname(import.meta.dirname);
@@ -32,12 +32,8 @@ const ROOT = dirname(import.meta.dirname);
 const PACKAGE_LIMIT = 50 * 1024 * 1024;
 /** The largest response a function may generate: 40 KB for viewer-request, 1 MB for origin-request (headers and body). */
 const RESPONSE_LIMIT = { 'viewer-request': 40 * 1024, 'origin-request': 1024 * 1024 };
-const show = path => relative(process.cwd(), path).split(sep).join('/');
 
-function fail(message, code = 1) {
-  console.error(`\nLambda@Edge build failed: ${message}`);
-  process.exit(code);
-}
+const fail = buildFailer('Lambda@Edge');
 
 /** The build baked into the bundle, once validated, for the smoke test. */
 let baked;
