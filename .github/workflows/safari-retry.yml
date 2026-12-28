@@ -22,6 +22,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RUN_ID: ${{ github.event.workflow_run.id }}
       HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
       WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
     steps:
       - name: Re-run if the job never got a runner
@@ -34,8 +35,11 @@ jobs:
             echo "The Safari job got a runner, or was not cancelled. Nothing to do."
             exit 0
           fi
-          # A newer push to the same branch cancels older runs, and those need no retry.
-          latest=$(gh api "repos/$GH_REPO/actions/workflows/$WORKFLOW_ID/runs?branch=$HEAD_BRANCH&per_page=1" --jq '.workflow_runs[0].id')
+          # A newer push to the same branch of the same repository cancels older runs, and those
+          # need no retry. The API filters by branch name only, so match the source repository too:
+          # a fork's `main` and this repository's `main` are different branches.
+          latest=$(gh api "repos/$GH_REPO/actions/workflows/$WORKFLOW_ID/runs?branch=$HEAD_BRANCH&per_page=100" \
+            --jq "[.workflow_runs[] | select(.head_repository.full_name == \"$HEAD_REPO\")][0].id")
           if [ "$latest" != "$RUN_ID" ]; then
             echo "Run $RUN_ID is superseded by run $latest. Nothing to do."
             exit 0
