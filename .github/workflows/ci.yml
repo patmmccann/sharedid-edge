@@ -578,7 +578,9 @@ jobs:
   e2e-safari:
     name: Prebid.js end to end (real Safari, macOS)
     needs: e2e-chromium
-    runs-on: macos-latest
+    # Intel image: the arm64 macOS pool (macos-latest) often has no capacity, and queued jobs fail with
+    # "The job was not acquired by Runner of type hosted". Safari is the same on both.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

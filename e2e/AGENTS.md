@@ -82,7 +82,7 @@ The `denied` string is the same without purpose 1 in either purpose or publisher
 
 Playwright's WebKit isn't Safari: it doesn't apply Safari's privacy rules, and its cookie timing differs. `safari/safari.test.ts` runs the core tests in **real Safari**, through `safaridriver` (WebDriver, with `selenium-webdriver`), on the same page, Prebid.js bundle and consent scenarios: a first visit gets server-set `_pubcid` and `_pubcid_sv`, one of each, on the cookie domain; a cleared script cookie is restored, in the cookie and in Prebid.js on the next page view; `denied` stores nothing and the endpoint deletes what an earlier visit left; with `pixelConsent` and no `euconsent-v2` cookie, the sync carries `gdpr=1` and `gdpr_consent`, and `purpose1Only` makes the endpoint delete the ID cookies; `notApplicable` works.
 
-- **CI:** the `e2e-safari` job in `ci.yml`, on a `macos-latest` runner, for every pull request (no account needed), after `e2e-chromium`. It isn't in the live workflow yet.
+- **CI:** the `e2e-safari` job in `ci.yml`, on a `macos-15-intel` runner (the arm64 `macos-latest` pool often leaves jobs unassigned), for every pull request (no account needed), after `e2e-chromium`. It isn't in the live workflow yet.
 - **On a Mac,** after `npm run build` at the root and `npm ci` here:
 
   ```sh
