@@ -1,0 +1,203 @@
+{
+  "$schema": "../case-file.schema.json",
+  "description": "The revocation marker, _pubcid_rv: the page writes it when the visitor withdraws consent or opts out, so the next /sync or /v1 request never restores the ID saved before (the HttpOnly recovery copy, _pubcid_sv). With storage allowed, the recovery copy isn't used, nor a _pubcid or id equal to it (or to any of them, when the request carries one per domain): a new ID the page minted since is adopted, or one is minted, and replaces the recovery copy. Without storage, the ID cookies are deleted as always. Either way the marker is deleted. Default configuration. c29cb2ae-769d-42f6-891a-f53cadee823d is the old ID, 0f0e6fd3-2a43-4d0b-9e5b-0c6f5a1f8a10 a new one the page minted.",
+  "config": {},
+  "cases": [
+    {
+      "name": "with consent, mints a new ID instead of restoring the recovery copy, and deletes the marker",
+      "request": {
+        "path": "/_sid/sync",
+        "headers": {
+          "cookie": "_pubcid_sv=c29cb2ae-769d-42f6-891a-f53cadee823d; _pubcid_rv=1"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "x-sharedid-source": "minted"
+        },
+        "cookies": [
+          {
+            "name": "_pubcid",
+            "valuePattern": "^(?!c29cb2ae-769d-42f6-891a-f53cadee823d$)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          {
+            "name": "_pubcid_sv",
+            "valuePattern": "^(?!c29cb2ae-769d-42f6-891a-f53cadee823d$)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "httpOnly": true
+          },
+          {
+            "name": "_pubcid_rv",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "onlyListedCookies": true
+      }
+    },
+    {
+      "name": "with consent, never adopts a _pubcid or id equal to the recovery copy",
+      "request": {
+        "path": "/_sid/sync?id=pubcid%3Ac29cb2ae-769d-42f6-891a-f53cadee823d",
+        "headers": {
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d; _pubcid_sv=c29cb2ae-769d-42f6-891a-f53cadee823d; _pubcid_rv=1"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "x-sharedid-source": "minted"
+        },
+        "cookies": [
+          {
+            "name": "_pubcid",
+            "valuePattern": "^(?!c29cb2ae-769d-42f6-891a-f53cadee823d$)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          {
+            "name": "_pubcid_sv",
+            "valuePattern": "^(?!c29cb2ae-769d-42f6-891a-f53cadee823d$)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          {
+            "name": "_pubcid_rv",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "onlyListedCookies": true
+      }
+    },
+    {
+      "name": "with consent and two recovery copies (one per domain), never adopts a _pubcid equal to either",
+      "request": {
+        "path": "/_sid/sync",
+        "headers": {
+          "cookie": "_pubcid_sv=c29cb2ae-769d-42f6-891a-f53cadee823d; _pubcid_sv=0f0e6fd3-2a43-4d0b-9e5b-0c6f5a1f8a10; _pubcid=0f0e6fd3-2a43-4d0b-9e5b-0c6f5a1f8a10; _pubcid_rv=1"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "x-sharedid-source": "minted"
+        },
+        "cookies": [
+          {
+            "name": "_pubcid",
+            "valuePattern": "^(?!(?:c29cb2ae-769d-42f6-891a-f53cadee823d|0f0e6fd3-2a43-4d0b-9e5b-0c6f5a1f8a10)$)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          {
+            "name": "_pubcid_sv",
+            "valuePattern": "^(?!(?:c29cb2ae-769d-42f6-891a-f53cadee823d|0f0e6fd3-2a43-4d0b-9e5b-0c6f5a1f8a10)$)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          {
+            "name": "_pubcid_rv",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "onlyListedCookies": true
+      }
+    },
+    {
+      "name": "with consent, adopts the new ID the page minted since, and replaces the recovery copy with it",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "cookie": "_pubcid=0f0e6fd3-2a43-4d0b-9e5b-0c6f5a1f8a10; _pubcid_sv=c29cb2ae-769d-42f6-891a-f53cadee823d; _pubcid_rv=1"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "x-sharedid-source": "cookie"
+        },
+        "cookies": [
+          {
+            "name": "_pubcid",
+            "value": "0f0e6fd3-2a43-4d0b-9e5b-0c6f5a1f8a10"
+          },
+          {
+            "name": "_pubcid_sv",
+            "value": "0f0e6fd3-2a43-4d0b-9e5b-0c6f5a1f8a10",
+            "httpOnly": true
+          },
+          {
+            "name": "_pubcid_rv",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "onlyListedCookies": true,
+        "jsonIncludes": {
+          "sharedid": "0f0e6fd3-2a43-4d0b-9e5b-0c6f5a1f8a10"
+        }
+      }
+    },
+    {
+      "name": "without consent (Global Privacy Control), deletes the ID cookies and the marker",
+      "request": {
+        "path": "/_sid/sync",
+        "headers": {
+          "cookie": "_pubcid_sv=c29cb2ae-769d-42f6-891a-f53cadee823d; _pubcid_rv=1",
+          "sec-gpc": "1"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "x-sharedid-status": "denied: gpc"
+        },
+        "cookies": [
+          {
+            "name": "_pubcid",
+            "value": "",
+            "maxAge": 0
+          },
+          {
+            "name": "_pubcid_sv",
+            "value": "",
+            "maxAge": 0
+          },
+          {
+            "name": "_pubcid_rv",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "onlyListedCookies": true
+      }
+    },
+    {
+      "name": "opted out, deletes the ID cookies and the marker",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "cookie": "_pubcid_sv=c29cb2ae-769d-42f6-891a-f53cadee823d; _pubcid_rv=1; _pubcid_optout=1"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "x-sharedid-status": "denied: opt-out"
+        },
+        "cookies": [
+          {
+            "name": "_pubcid",
+            "value": "",
+            "maxAge": 0
+          },
+          {
+            "name": "_pubcid_sv",
+            "value": "",
+            "maxAge": 0
+          },
+          {
+            "name": "_pubcid_rv",
+            "value": "",
+            "maxAge": 0
+          }
+        ],
+        "onlyListedCookies": true
+      }
+    }
+  ]
+}

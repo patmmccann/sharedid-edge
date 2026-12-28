@@ -243,6 +243,53 @@ describe('fetching the ID5 ID', () => {
   });
 });
 
+describe('the revocation marker (_pubcid_rv)', () => {
+  const OLD_EID = { source: 'id5-sync.com', uids: [{ id: 'ID5*from-before-the-withdrawal', atype: 1 }] };
+  const cached = cacheCookieValue({ t: NOW_S - 60, r: NOW_S + 3600, e: [OLD_EID], s: 'sig-old' });
+  const caches = (response: Response): string[] => response.headers.getSetCookie().filter(line => line.startsWith(`${COOKIE}=`)).map(line => line.split(';')[0] ?? '');
+
+  it('never returns a cached EID: it asks ID5 afresh, without the old signature, and replaces the cache', async () => {
+    const stub = id5Stub();
+    const response = await call(handler(stub.send), '/_sid/v1', { Cookie: `${COOKIE}=${cached}; _pubcid_rv=1` });
+    const body = await response.json() as PayloadV1;
+    expect(body.eids).toEqual([{ source: 'pubcid.org', uids: [{ id: SHAREDID, atype: 1 }] }, ID5_EID, TRUELINK_EID]);
+    expect(stub.bodies).toHaveLength(1);
+    expect(stub.bodies[0]).not.toHaveProperty('s');
+    // Deleted first, then the fresh answer stored.
+    const lines = caches(response);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(`${COOKIE}=`);
+    expect(readCache(lines[1]?.slice(COOKIE.length + 1) ?? '', NOW_S)).toEqual({ t: NOW_S, r: NOW_S + 7200, e: [ID5_EID, TRUELINK_EID], s: 'sig-1' });
+  });
+
+  it('returns no ID5 EID and deletes the cache when it can\'t ask ID5 (no client IP)', async () => {
+    const stub = id5Stub();
+    const response = await call(handler(stub.send), '/_sid/v1', { Cookie: `${COOKIE}=${cached}; _pubcid_rv=1` }, {});
+    expect(stub.bodies).toHaveLength(0);
+    expect(((await response.json()) as PayloadV1).eids).toEqual([{ source: 'pubcid.org', uids: [{ id: SHAREDID, atype: 1 }] }]);
+    expect(caches(response)).toEqual([`${COOKIE}=`]);
+  });
+
+  it('deletes the cache on a /sync it doesn\'t run on', async () => {
+    const response = await call(handler(id5Stub().send, {}, { SID_SYNC_MODULES: 'none' }), '/_sid/sync', { Cookie: `${COOKIE}=${cached}; _pubcid_rv=1` });
+    expect(caches(response)).toEqual([`${COOKIE}=`]);
+  });
+
+  it.each([
+    ['a /v1 without a client IP', '/_sid/v1', {}],
+    ['a /sync it doesn\'t run on', '/_sid/sync', { SID_SYNC_MODULES: 'none' }]
+  ])('deletes a host-only cache too on a fixed SID_COOKIE_DOMAIN (%s), so one left from a host-only setup returns nothing', async (_name, path, env) => {
+    const response = await call(handler(id5Stub().send, {}, { SID_COOKIE_DOMAIN: 'example.com', ...env }), path, { Cookie: `${COOKIE}=${cached}; _pubcid_rv=1` }, {});
+    const lines = response.headers.getSetCookie().filter(line => line.startsWith(`${COOKIE}=`));
+    expect(lines.map(line => `${line.split(';')[0] ?? ''} ${/; Domain=([^;]+)/.exec(line)?.[1] ?? 'host-only'}`)).toEqual([`${COOKIE}= example.com`, `${COOKIE}= host-only`]);
+  });
+
+  it('uses the cache as usual without it', async () => {
+    const response = await call(handler(id5Stub().send), '/_sid/v1', { Cookie: `${COOKIE}=${cached}` });
+    expect(((await response.json()) as PayloadV1).eids[1]).toEqual(OLD_EID);
+  });
+});
+
 describe('ID5\'s opt-out', () => {
   it.each([
     ['universal_uid "0"', { universal_uid: '0', signature: 'sig-x' }],

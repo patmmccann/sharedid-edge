@@ -1,6 +1,6 @@
 {
   "$schema": "../case-file.schema.json",
-  "description": "The intentiq vendor module (SID_MODULES=intentiq, the partner token conformance-token in SID_MODULE_SECRETS, region us), which sends a GET to IntentIQ's ProfilesEngineServlet from run, through core: here to the local stand-in for IntentIQ's API (conformance/src/upstream-stand-in.ts), which answers with one EID (IIQ*conformance) whose UID ext.sent echoes what the request carried (dpi, ip, ipv6, uas, pcid, idtype, iiquid, and the gdpr-consent header as consent), with cttl two hours in milliseconds. The answer is returned in eids and cached in the HttpOnly sid_intentiq cookie (the TTL plus 7 days for iiquid). A uas containing intentiq-stub-optout gets IntentIQ's opt-out, one containing intentiq-stub-empty an answer without IDs. Nothing is sent, and an existing cache cookie is deleted, on opt-out, GPC, COPPA, a us_privacy or GPP US opt-out, where GDPR applies without a TC string, or without IntentIQ's TCF vendor consent (GVL ID 1323); nothing is sent from a client IP that is not routable (192.0.2.77, a documentation address). Requests carry the client IP as X-Forwarded-For (with SID_TRUST_PROXY) and CF-Connecting-IP (Workers): 203.0.114.7, a routable address outside the documentation ranges, which CI makes local for the relayed targets. The SharedID is the request's _pubcid cookie, so it's fixed. The cache cookie sent with denials holds {\"r\":1,\"k\":\"none\"}, which is too old to be used and must still be deleted. TC strings: CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAAKVwAQKVgAAAA.eAAAAAAAAA has consent for vendor 1323, purposes 1 and 2 (core segment and publisher segment) and Special Feature 1; CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAABBwAQBBgAAAA.eAAAAAAAAA the same for vendor 131 instead (both range-encoded, from packages/core/test/helpers.ts's tcString). DBABLA~CVQaAAAAAABA.QA is US National v2 with SaleOptOut=1. What the target-dependent fields (ref, gdpr) carry, iiquid from an expired cache, and the cache answering the next request without a second call are checked by conformance/src/intentiq-checks.ts. SID_MODULE_TIMEOUT_MS is 3000 and the module's timeoutMs 2000, so a busy test machine doesn't time out.",
+  "description": "The intentiq vendor module (SID_MODULES=intentiq, the partner token conformance-token in SID_MODULE_SECRETS, region us), which sends a GET to IntentIQ's ProfilesEngineServlet from run, through core: here to the local stand-in for IntentIQ's API (conformance/src/upstream-stand-in.ts), which answers with one EID (IIQ*conformance) whose UID ext.sent echoes what the request carried (dpi, ip, ipv6, uas, pcid, idtype, iiquid, and the gdpr-consent header as consent), with cttl two hours in milliseconds. The answer is returned in eids and cached in the HttpOnly sid_intentiq cookie (the TTL plus 7 days for iiquid). A uas containing intentiq-stub-optout gets IntentIQ's opt-out, one containing intentiq-stub-empty an answer without IDs. Nothing is sent, and an existing cache cookie is deleted, on opt-out, GPC, COPPA, a us_privacy or GPP US opt-out, where GDPR applies without a TC string, or without IntentIQ's TCF vendor consent (GVL ID 1323); nothing is sent from a client IP that is not routable (192.0.2.77, a documentation address). Requests carry the client IP as X-Forwarded-For (with SID_TRUST_PROXY) and CF-Connecting-IP (Workers): 203.0.114.7, a routable address outside the documentation ranges, which CI makes local for the relayed targets. The SharedID is the request's _pubcid cookie, so it's fixed. The cache cookie sent with denials holds {\"r\":1,\"k\":\"none\"}, which is too old to be used and must still be deleted. TC strings: CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAAKVwAQKVgAAAA.eAAAAAAAAA has consent for vendor 1323, purposes 1 and 2 (core segment and publisher segment) and Special Feature 1; CAAAAAAAAAAAAAAAAAAAAAAIAMAAAAAAAAAABBwAQBBgAAAA.eAAAAAAAAA the same for vendor 131 instead (both range-encoded, from packages/core/test/helpers.ts's tcString). DBABLA~CVQaAAAAAABA.QA is US National v2 with SaleOptOut=1. What the target-dependent fields (ref, gdpr) carry, iiquid from an expired cache, and the cache answering the next request without a second call are checked by conformance/src/intentiq-checks.ts. SID_MODULE_TIMEOUT_MS is 3000 and the module's timeoutMs 2000, so a busy test machine doesn't time out. With the revocation marker (_pubcid_rv), the cache is from before the withdrawal and is deleted.",
   "build": [
     "vendor-modules"
   ],
@@ -521,6 +521,34 @@
             }
           }
         }
+      }
+    },
+    {
+      "name": "with the revocation marker (_pubcid_rv), deletes the cache from before the withdrawal, even when it can't ask IntentIQ",
+      "request": {
+        "path": "/_sid/v1",
+        "headers": {
+          "x-forwarded-for": "192.0.2.77",
+          "cf-connecting-ip": "192.0.2.77",
+          "user-agent": "Mozilla/5.0 (conformance)",
+          "cookie": "_pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d; sid_intentiq=%7B%22r%22%3A1%2C%22k%22%3A%22none%22%7D; _pubcid_rv=1"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          {
+            "name": "sid_intentiq",
+            "value": "",
+            "maxAge": 0,
+            "httpOnly": true
+          },
+          {
+            "name": "_pubcid_rv",
+            "value": "",
+            "maxAge": 0
+          }
+        ]
       }
     },
     {

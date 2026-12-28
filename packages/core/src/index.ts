@@ -31,6 +31,7 @@ export {
   readConsent,
   storageDecision,
   storageDecisionWith,
+  REVOKED_COOKIE,
   TCF_COOKIE,
   userDataDenial,
   type ConsentContext,

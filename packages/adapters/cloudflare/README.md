@@ -56,33 +56,33 @@ These sizes were measured on this version of the code by `npm run snippet:sizes 
 
 | `SID_MODULES` | With the TCF decoder (the default), bytes | `--no-tcf`, bytes |
 | --- | --- | --- |
-| none (SharedID only) | 22,577 (22.0 KB): fits, 10,191 spare | 20,874 (20.4 KB): fits, 11,894 spare |
-| `clickid` | 24,960 (24.4 KB): fits, 7,808 spare | 23,257 (22.7 KB): fits, 9,511 spare |
-| [`cmp`](../../modules/cmp/README.md) | 26,362 (25.7 KB): fits, 6,406 spare | 24,658 (24.1 KB): fits, 8,110 spare |
-| [`gpp`](../../modules/gpp/README.md) | 25,588 (25.0 KB): fits, 7,180 spare | 23,881 (23.3 KB): fits, 8,887 spare |
-| [`gcm`](../../modules/gcm/README.md) | 24,625 (24.0 KB): fits, 8,143 spare | 22,923 (22.4 KB): fits, 9,845 spare |
-| `reflect` | 26,652 (26.0 KB): fits, 6,116 spare | 24,947 (24.4 KB): fits, 7,821 spare |
-| `ua` (the default parser: isbot, the bot flag only) | 31,362 (30.6 KB): fits, 1,406 spare | 29,656 (29.0 KB): fits, 3,112 spare |
-| [`tag-gateway`](../../modules/tag-gateway/README.md) | 30,826 (30.1 KB): fits, 1,942 spare | 29,098 (28.4 KB): fits, 3,670 spare |
-| `ip,clickid` | 26,786 (26.2 KB): fits, 5,982 spare | 25,060 (24.5 KB): fits, 7,708 spare |
-| `ip,reflect` | 28,479 (27.8 KB): fits, 4,289 spare | 26,751 (26.1 KB): fits, 6,017 spare |
-| `reflect,clickid` | 29,038 (28.4 KB): fits, 3,730 spare | 27,333 (26.7 KB): fits, 5,435 spare |
-| `ip,geo,bot` | 29,085 (28.4 KB): fits, 3,683 spare | 27,359 (26.7 KB): fits, 5,409 spare |
-| `cmp,reflect` | 30,444 (29.7 KB): fits, 2,324 spare | 28,737 (28.1 KB): fits, 4,031 spare |
-| `gpp,reflect` | 29,670 (29.0 KB): fits, 3,098 spare | 27,965 (27.3 KB): fits, 4,803 spare |
-| `cmp,gpp` | 28,780 (28.1 KB): fits, 3,988 spare | 27,074 (26.4 KB): fits, 5,694 spare |
-| `cmp,gpp,reflect` | 32,863 (32.1 KB): **over** by 95 | 31,158 (30.4 KB): fits, 1,610 spare |
-| `gcm,ua` | 33,479 (32.7 KB): **over** by 711 | 31,773 (31.0 KB): fits, 995 spare |
-| `gcm,tag-gateway` | 33,000 (32.2 KB): **over** by 232 | 31,272 (30.5 KB): fits, 1,496 spare |
-| `reflect,tag-gateway` | 34,909 (34.1 KB): **over** by 2,141 | 33,182 (32.4 KB): **over** by 414 |
-| `ip,geo,reflect,bot,clickid` | 35,555 (34.7 KB): **over** by 2,787 | 33,825 (33.0 KB): **over** by 1,057 |
-| `ip,geo,reflect,bot,ua,clickid` | 44,311 (43.3 KB): **over** by 11,543 | 42,584 (41.6 KB): **over** by 9,816 |
-| `ua` with Bowser | 67,368 (65.8 KB): **over** by 34,600 | 65,662 (64.1 KB): **over** by 32,894 |
+| none (SharedID only) | 23,438 (22.9 KB): fits, 9,330 spare | 21,735 (21.2 KB): fits, 11,033 spare |
+| `clickid` | 25,825 (25.2 KB): fits, 6,943 spare | 24,121 (23.6 KB): fits, 8,647 spare |
+| [`cmp`](../../modules/cmp/README.md) | 27,227 (26.6 KB): fits, 5,541 spare | 25,521 (24.9 KB): fits, 7,247 spare |
+| [`gpp`](../../modules/gpp/README.md) | 26,452 (25.8 KB): fits, 6,316 spare | 24,746 (24.2 KB): fits, 8,022 spare |
+| [`gcm`](../../modules/gcm/README.md) | 25,488 (24.9 KB): fits, 7,280 spare | 23,784 (23.2 KB): fits, 8,984 spare |
+| `reflect` | 27,713 (27.1 KB): fits, 5,055 spare | 26,008 (25.4 KB): fits, 6,760 spare |
+| `ua` (the default parser: isbot, the bot flag only) | 32,227 (31.5 KB): fits, 541 spare | 30,522 (29.8 KB): fits, 2,246 spare |
+| [`tag-gateway`](../../modules/tag-gateway/README.md) | 31,683 (30.9 KB): fits, 1,085 spare | 29,956 (29.3 KB): fits, 2,812 spare |
+| `ip,clickid` | 27,651 (27.0 KB): fits, 5,117 spare | 25,924 (25.3 KB): fits, 6,844 spare |
+| `ip,reflect` | 29,538 (28.8 KB): fits, 3,230 spare | 27,811 (27.2 KB): fits, 4,957 spare |
+| `reflect,clickid` | 30,101 (29.4 KB): fits, 2,667 spare | 28,396 (27.7 KB): fits, 4,372 spare |
+| `ip,geo,bot` | 29,950 (29.2 KB): fits, 2,818 spare | 28,223 (27.6 KB): fits, 4,545 spare |
+| `cmp,reflect` | 31,506 (30.8 KB): fits, 1,262 spare | 29,800 (29.1 KB): fits, 2,968 spare |
+| `gpp,reflect` | 30,729 (30.0 KB): fits, 2,039 spare | 29,023 (28.3 KB): fits, 3,745 spare |
+| `cmp,gpp` | 29,644 (28.9 KB): fits, 3,124 spare | 27,940 (27.3 KB): fits, 4,828 spare |
+| `cmp,gpp,reflect` | 33,924 (33.1 KB): **over** by 1,156 | 32,216 (31.5 KB): fits, 552 spare |
+| `gcm,ua` | 34,346 (33.5 KB): **over** by 1,578 | 32,640 (31.9 KB): fits, 128 spare |
+| `gcm,tag-gateway` | 33,857 (33.1 KB): **over** by 1,089 | 32,130 (31.4 KB): fits, 638 spare |
+| `reflect,tag-gateway` | 35,961 (35.1 KB): **over** by 3,193 | 34,233 (33.4 KB): **over** by 1,465 |
+| `ip,geo,reflect,bot,clickid` | 36,616 (35.8 KB): **over** by 3,848 | 34,888 (34.1 KB): **over** by 2,120 |
+| `ip,geo,reflect,bot,ua,clickid` | 45,372 (44.3 KB): **over** by 12,604 | 43,644 (42.6 KB): **over** by 10,876 |
+| `ua` with Bowser | 68,235 (66.6 KB): **over** by 35,467 | 66,527 (65.0 KB): **over** by 33,759 |
 
 In short:
 
 - **Fit with the TCF decoder:** every single module except `ua` with Bowser, every pair above except `reflect,tag-gateway`, `gcm,ua` and `gcm,tag-gateway`, and `cmp,gpp`. `ua` and `tag-gateway` leave little room for anything else.
-- **Fit only with `--no-tcf`:** `cmp,gpp,reflect`, about 1.5 KB under the limit that way and just over it with the decoder (95 bytes over with the example's settings above, 74 with `SID_COOKIE_DOMAIN` `host-only` and no `domain` on the `reflect` cookie). Or drop `gpp` and rely on US Privacy, if your CMP sends it: `cmp,reflect` fits with the decoder. `gcm,ua` and `gcm,tag-gateway` fit the same way, under 1.5 KB to spare.
+- **Fit only with `--no-tcf`:** `cmp,gpp,reflect`, about 0.5 KB under the limit that way and just over it with the decoder (1,156 bytes over with the example's settings above, about 1,135 with `SID_COOKIE_DOMAIN` `host-only` and no `domain` on the `reflect` cookie). Or drop `gpp` and rely on US Privacy, if your CMP sends it: `cmp,reflect` fits with the decoder. `gcm,ua` and `gcm,tag-gateway` fit the same way, under 1 KB to spare.
 - **Don't fit either way:** `reflect,tag-gateway`, `ip,geo,reflect,bot,clickid` and anything larger, and `ua` with Bowser (Bowser alone is about 33 KB). Use the Worker, or drop modules.
 
 The Snippet ships its settings already validated. The build checks them as the Worker checks its variables (core's settings and each module's `SID_MODULE_CONFIG` entry, with the same error messages), and bundles the result rather than the code that checks it, so the Snippet doesn't carry the validators, their patterns or their error messages. It also leaves out code your settings can't reach: the per-site handling without `SID_HOSTS`, `reflect`'s per-cookie backups and `prefer` comparisons when no cookie uses them, core's consent-provider code without a module that has one (`cmp`, `gpp`, `gcm`), and core's consent-restriction code without `gcm`. So the sizes above depend a little on the settings, and the build prints yours. An invalid setting therefore fails the build, never a live request: the build is the only place a Snippet's settings are checked. `npm run test:snippet` (in CI) builds Snippets for the conformance cases' configurations and others, checks each answers exactly as the Worker with the same settings, and checks that invalid settings fail the build with the Worker's message.

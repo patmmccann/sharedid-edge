@@ -424,3 +424,55 @@ describe('the intentiq module', () => {
     expect(readCache(cacheCookieValue({ r: NOW_S + 10, k: 'none', e: [IIQ_EID] }), NOW_S)).toEqual({ r: NOW_S + 10, k: 'none' });
   });
 });
+
+describe('the revocation marker (_pubcid_rv)', () => {
+  const OLD_EID = { source: 'intentiq.com', uids: [{ id: 'IIQ-from-before-the-withdrawal', atype: 1 }] };
+  const cached = cookieFor({ r: NOW_S + 3600, k: 'id', e: [OLD_EID] });
+  const caches = (response: Response): string[] => response.headers.getSetCookie().filter(line => line.startsWith(`${IIQ_COOKIE}=`)).map(line => line.split(';')[0] ?? '');
+
+  it('never returns a cached EID: it asks IntentIQ afresh, without the old ID as iiquid, and replaces the cache', async () => {
+    const stub = iiqStub();
+    const response = await call(handler(stub.send), '/_sid/v1', { Cookie: `${cached}; _pubcid_rv=1` });
+    expect(iiqEids(await response.json() as PayloadV1)).toEqual([IIQ_EID, OTHER_EID]);
+    expect(stub.sent).toHaveLength(1);
+    expect(stub.sent[0]?.url.searchParams.has('iiquid')).toBe(false);
+    // Deleted first, then the fresh answer stored.
+    const lines = caches(response);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(`${IIQ_COOKIE}=`);
+    expect(readCache(lines[1]?.slice(IIQ_COOKIE.length + 1) ?? '', NOW_S)?.e).toEqual([IIQ_EID, OTHER_EID]);
+  });
+
+  it('never sends an expired cache\'s ID as iiquid either', async () => {
+    const stub = iiqStub();
+    await call(handler(stub.send), '/_sid/v1', { Cookie: `${cookieFor({ r: NOW_S - 1, k: 'id', e: [OLD_EID] })}; _pubcid_rv=1` });
+    expect(stub.sent[0]?.url.searchParams.has('iiquid')).toBe(false);
+  });
+
+  it('returns no IntentIQ EID and deletes the cache when it can\'t ask IntentIQ (no client IP)', async () => {
+    const stub = iiqStub();
+    const response = await call(handler(stub.send), '/_sid/v1', { Cookie: `${cached}; _pubcid_rv=1` }, {});
+    expect(iiqEids(await response.json() as PayloadV1)).toEqual([]);
+    expect(stub.sent).toHaveLength(0);
+    expect(caches(response)).toEqual([`${IIQ_COOKIE}=`]);
+  });
+
+  it('deletes the cache on a /sync it doesn\'t run on', async () => {
+    const response = await call(handler(iiqStub().send, {}, { SID_SYNC_MODULES: 'none' }), '/_sid/sync', { Cookie: `${cached}; _pubcid_rv=1` });
+    expect(caches(response)).toEqual([`${IIQ_COOKIE}=`]);
+  });
+
+  it.each([
+    ['a /v1 without a client IP', '/_sid/v1', {}],
+    ['a /sync it doesn\'t run on', '/_sid/sync', { SID_SYNC_MODULES: 'none' }]
+  ])('deletes a host-only cache too on a fixed SID_COOKIE_DOMAIN (%s), so one left from a host-only setup returns nothing', async (_name, path, env) => {
+    const response = await call(handler(iiqStub().send, {}, { SID_COOKIE_DOMAIN: 'example.com', ...env }), path, { Cookie: `${cached}; _pubcid_rv=1` }, {});
+    const lines = response.headers.getSetCookie().filter(line => line.startsWith(`${IIQ_COOKIE}=`));
+    expect(lines.map(line => `${line.split(';')[0] ?? ''} ${/; Domain=([^;]+)/.exec(line)?.[1] ?? 'host-only'}`)).toEqual([`${IIQ_COOKIE}= example.com`, `${IIQ_COOKIE}= host-only`]);
+  });
+
+  it('uses the cache as usual without it', async () => {
+    const response = await call(handler(iiqStub().send), '/_sid/v1', { Cookie: cached });
+    expect(iiqEids(await response.json() as PayloadV1)).toEqual([OLD_EID]);
+  });
+});

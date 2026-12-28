@@ -1,4 +1,4 @@
-import { defineModule, TCF_COOKIE, type ConsentContext, type EdgeModule, type ModuleContext, type ModuleCookie, type ModuleResult, type StorageDecision } from '@sharedid-edge/core';
+import { defineModule, REVOKED_COOKIE, TCF_COOKIE, type ConsentContext, type EdgeModule, type ModuleContext, type ModuleCookie, type ModuleResult, type StorageDecision } from '@sharedid-edge/core';
 
 /**
  * The `clickid` module keeps ad click IDs (`gclid`, `fbclid`, `msclkid`, …) from the landing page's URL in server-set
@@ -22,12 +22,12 @@ export const MAX_HOSTS = 20;
 /** A click ID is stored only when it matches this, after one round of URL decoding; otherwise it's ignored. */
 const CLICK_ID_PATTERN = /^[A-Za-z0-9._~-]{1,512}$/;
 /**
- * Cookie names that can't be configured: the SharedID cookies at their default names, `ts-ec` (the `ec` module's), the
- * CMP's TC string, and `_sid_keep` (the `reflect` module's keeper). The same names `reflect` reserves, plus its keeper,
+ * Cookie names that can't be configured: the SharedID cookies at their default names, the revocation marker, `ts-ec`
+ * (the `ec` module's), the CMP's TC string, and `_sid_keep` (the `reflect` module's keeper). The same names `reflect` reserves, plus its keeper,
  * listed here rather than imported so a Snippet with `clickid` doesn't bundle `reflect` (a test checks they match).
  * Core separately refuses the worker's configured cookie names.
  */
-export const RESERVED_COOKIE_NAMES: readonly string[] = Object.freeze(['_pubcid', '_pubcid_sv', '_pubcid_optout', 'ts-ec', TCF_COOKIE, '_sid_keep']);
+export const RESERVED_COOKIE_NAMES: readonly string[] = Object.freeze(['_pubcid', '_pubcid_sv', '_pubcid_optout', REVOKED_COOKIE, 'ts-ec', TCF_COOKIE, '_sid_keep']);
 /** The IAB US Privacy (CCPA) framework's first-party cookie, read when the request has no `us_privacy` parameter. */
 export const US_PRIVACY_COOKIE = 'usprivacy';
 /** The TCF purposes the module needs publisher consent for: 1 (store and access information) and 7 (measure ad performance). */

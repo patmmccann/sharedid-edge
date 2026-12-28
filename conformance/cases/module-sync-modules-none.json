@@ -1,6 +1,6 @@
 {
   "$schema": "../case-file.schema.json",
-  "description": "SID_SYNC_MODULES=none runs no module on /sync. SID_MODULES=reflect, with uid1 configured (domain example.com, 365 days): /v1 still reflects it.",
+  "description": "SID_SYNC_MODULES=none runs no module on /sync. SID_MODULES=reflect, with uid1 configured (domain example.com, 365 days): /v1 still reflects it. With the revocation marker, /sync deletes reflect's keeper ({uid1: old}, base64url) itself, since reflect doesn't run there.",
   "config": {
     "SID_MODULES": "reflect",
     "SID_SYNC_MODULES": "none",
@@ -56,6 +56,20 @@
             "value": "abc",
             "maxAge": 31536000
           }
+        ],
+        "onlyListedCookies": true
+      }
+    },
+    {
+      "name": "with the revocation marker, /sync deletes reflect's keeper even though reflect doesn't run there",
+      "request": { "path": "/_sid/sync", "headers": { "cookie": "_sid_keep=eyJ1aWQxIjoib2xkIn0; _pubcid_rv=1" } },
+      "expect": {
+        "status": 200,
+        "cookies": [
+          { "name": "_pubcid" },
+          { "name": "_pubcid_sv" },
+          { "name": "_sid_keep", "value": "", "maxAge": 0, "httpOnly": true },
+          { "name": "_pubcid_rv", "value": "", "maxAge": 0 }
         ],
         "onlyListedCookies": true
       }

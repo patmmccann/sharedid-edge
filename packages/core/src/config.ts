@@ -1,3 +1,4 @@
+import { REVOKED_COOKIE } from './consent.js';
 import { BOT_KINDS, type BotKind } from './traffic.js';
 import { trimEnd } from './text.js';
 
@@ -267,6 +268,10 @@ export function resolveConfig(env: Env, options: ResolveConfigOptions = {}): Sha
   if (recoveryCookieName === optOut) {
     // The recovery copy would be read as an opt-out, and /optout would expire its own cookie.
     throw new ConfigError('SID_RECOVERY_COOKIE must differ from SID_OPTOUT_COOKIE');
+  }
+  if ([cookie, optOut, recoveryCookieName].includes(REVOKED_COOKIE)) {
+    // The page writes the revocation marker; the worker deletes it.
+    throw new ConfigError(`SID_COOKIE_NAME, SID_RECOVERY_COOKIE and SID_OPTOUT_COOKIE must differ from ${REVOKED_COOKIE}, the revocation marker`);
   }
 
   const modules = list(env, 'SID_MODULES');
