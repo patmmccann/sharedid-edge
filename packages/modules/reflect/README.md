@@ -274,7 +274,7 @@ Two things don't fully resolve here, both documented in the per-cookie sections 
 
 ### How Prebid.js writes `pbjs-unifiedid`
 
-What the [browser tests](../../../e2e/AGENTS.md) record (Prebid.js 11.60.0, with `storage.serverSet: true`), with a wrapper around `document.cookie` that logs every write page script makes:
+What the [browser tests](../../../e2e/AGENTS.md) record (Prebid.js <!-- generated:prebid-version:start -->11.61.0<!-- generated:prebid-version:end -->, with `storage.serverSet: true`), with a wrapper around `document.cookie` that logs every write page script makes:
 
 - **First visit:** the User ID module writes `pbjs-unifiedid` and `pbjs-unifiedid_cst` from page script (`modules/userId/storage.ts`, `setValueInCookie`), after the Unified ID fetch answers.
 - **Later page views:** it reads the stored ID and, with the same consent, writes nothing: the server-set cookies keep their year. The Unified ID module has no `extendId`, so nothing else runs.
@@ -315,7 +315,7 @@ Only set `serverSet` when the worker really reflects `pbjs-unifiedid`: with the 
 - **Where GDPR applies, LiveConnect stores nothing** (its privacy mode: no `_lc2_fpi`, and no requests), so there's nothing to reflect. Its ID request isn't made either, so the User ID module's callback for it never completes: `pbjs.getUserIdsAsync()` doesn't resolve, and an auction waits its full `auctionDelay`. The [browser tests](../../../e2e/AGENTS.md) record it.
 - The module's `liCollectConfig.fpiExpirationDays` setting doesn't change the cookie's lifetime with LiveConnect 7.2.
 
-**How LiveConnect writes it.** In the browser tests (Prebid.js 11.60.0, Chromium, Firefox and WebKit), LiveConnect writes `_lc2_fpi` from page script on **every** page view, with the same value, while Prebid.js's User ID module starts, so before the pixel call: the call carries it, and the worker's `Set-Cookie` lands last. Every page view ends with the cookie server-set, for 400 days, which is what Safari keeps. No change to Prebid.js or LiveConnect is needed for this.
+**How LiveConnect writes it.** In the browser tests (Prebid.js <!-- generated:prebid-version:start -->11.61.0<!-- generated:prebid-version:end -->, Chromium, Firefox and WebKit), LiveConnect writes `_lc2_fpi` from page script on **every** page view, with the same value, while Prebid.js's User ID module starts, so before the pixel call: the call carries it, and the worker's `Set-Cookie` lands last. Every page view ends with the cookie server-set, for 400 days, which is what Safari keeps. No change to Prebid.js or LiveConnect is needed for this.
 
 ## Make Lotame's Panorama ID sticky
 
@@ -354,7 +354,7 @@ Only set `serverSet` when the worker really reflects `pbjs-unifiedid`: with the 
 - **Application (Storage in Safari), Cookies:** one `_cc_id`, its **Expires** 270 days out.
 - **After the Panorama ID expires** (`panoramaId_expiry` in local storage, a Unix time in milliseconds): the module's request to Lotame carries `fp=` with your `_cc_id`, and `_cc_id` keeps its 270-day expiry. A page-script write would reset it to the module's own 9 months, and to 7 days in Safari.
 
-The [browser tests](../../../e2e/AGENTS.md) check this with Prebid.js 11.60.0 and Lotame's hosts answered by a stub, in Chromium, Firefox and WebKit. They check that the unchanged `_cc_id` isn't written from page script when the module asks again (and is, without `serverSet`), and that a deleted `_cc_id` comes back from the keeper. On the live test deployments, which reflect `_cc_id` as above, they check against Lotame's real ID hosts that the profile ID Lotame gives is set from the server for 270 days, and that a deleted `_cc_id` comes back with it. The test page loads the module only with `?lotame=on`.
+The [browser tests](../../../e2e/AGENTS.md) check this with Prebid.js <!-- generated:prebid-version:start -->11.61.0<!-- generated:prebid-version:end --> and Lotame's hosts answered by a stub, in Chromium, Firefox and WebKit. They check that the unchanged `_cc_id` isn't written from page script when the module asks again (and is, without `serverSet`), and that a deleted `_cc_id` comes back from the keeper. On the live test deployments, which reflect `_cc_id` as above, they check against Lotame's real ID hosts that the profile ID Lotame gives is set from the server for 270 days, and that a deleted `_cc_id` comes back with it. The test page loads the module only with `?lotame=on`.
 
 ## Make Criteo's ID sticky
 

@@ -61,6 +61,14 @@ The lists that every new module or adapter would otherwise edit are generated, s
 | `spec-modules` | [spec/SPEC.md](../spec/SPEC.md#module-specifications) | the files in [`spec/modules/`](../spec/modules) |
 | `packages` | [AGENTS.md](../AGENTS.md#layout) | adapters' and modules' `package.json` |
 
+Inline values use the same markers on one line, inside a sentence, as many times as needed in any Markdown file; the generator fills in every one:
+
+| Value | From |
+| --- | --- |
+| `prebid-version` | the `prebid.js` version pinned in [`e2e/package.json`](../e2e/package.json), for text that says which Prebid.js the browser tests run, such as `Prebid.js <!-- generated:prebid-version:start -->11.61.0<!-- generated:prebid-version:end -->` |
+
+Use it only for the version the tests run. A statement of the version a feature needs ("Prebid.js 11.60.0 and later") stays written out, since it doesn't change when the tests move to a new release.
+
 Don't edit between the markers; change the source and run the generator.
 
 ### Package metadata

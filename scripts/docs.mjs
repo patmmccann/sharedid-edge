@@ -6,7 +6,12 @@
 // - `SETTINGS` in packages/core/src/config.ts (the configuration reference);
 // - the files in spec/modules/ (the spec's list of module specifications, grouped by where each module lives).
 //
+// Inline values sit between `<!-- generated:<name>:start -->` and `<!-- generated:<name>:end -->` on one line, any
+// number of times in any Markdown file: `prebid-version` is the Prebid.js version the browser tests run
+// (e2e/package.json's `prebid.js`).
+//
 // `node scripts/docs.mjs` checks that every section is up to date (`npm run check:docs`); `--write` rewrites them.
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -240,12 +245,51 @@ const sections = {
   'AGENTS.md': { packages: packageList('AGENTS.md', adapters, modules, lists) }
 };
 
+/** The exact Prebid.js version the browser tests pin in e2e/package.json. */
+function prebidVersion() {
+  const version = JSON.parse(readFileSync(join(root, 'e2e/package.json'), 'utf8')).devDependencies?.['prebid.js'];
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) {
+    problems.push('e2e/package.json: prebid.js must be pinned to an exact version, like 11.61.0');
+    return '';
+  }
+  return version;
+}
+
+/** Inline values: marker name to text, filled in wherever the marker pair appears on one line. */
+const inline = { 'prebid-version': prebidVersion() };
+
+/** The repo's Markdown files (tracked, or new and not ignored), relative to the root with `/` separators. */
+function markdownFiles() {
+  const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md'], { cwd: root, encoding: 'utf8' });
+  return [...new Set(out.split('\0'))].filter(file => file !== '' && existsSync(join(root, file))).sort();
+}
+
+/** `text` with every inline marker pair filled in; a start or end marker without its partner on the same line is a problem. */
+function fillInline(file, text) {
+  let next = text;
+  for (const [name, value] of Object.entries(inline)) {
+    const start = `<!-- generated:${name}:start -->`;
+    const end = `<!-- generated:${name}:end -->`;
+    const pattern = new RegExp(`(${start})[^\\n]*?(${end})`, 'g');
+    const pairs = next.match(pattern)?.length ?? 0;
+    if (next.split(start).length - 1 !== pairs || next.split(end).length - 1 !== pairs) {
+      problems.push(`${file}: every ${start} needs ${end} after it on the same line`);
+    }
+    next = next.replace(pattern, (_all, open, close) => `${open}${value}${close}`);
+  }
+  return next;
+}
+
+const hasInline = file => Object.keys(inline).some(name => readFileSync(join(root, file), 'utf8').includes(`<!-- generated:${name}:`));
+const files = new Set([...Object.keys(sections), ...markdownFiles().filter(hasInline)]);
+
 const write = process.argv.includes('--write');
 const stale = [];
-for (const [file, generated] of Object.entries(sections)) {
+for (const file of files) {
+  const generated = sections[file] ?? {};
   const path = join(root, file);
   const text = readFileSync(path, 'utf8');
-  let next = text;
+  let next = fillInline(file, text);
   for (const [name, content] of Object.entries(generated)) {
     const pattern = new RegExp(`(<!-- generated:${name}:start -->)[\\s\\S]*?(<!-- generated:${name}:end -->)`);
     if (!pattern.test(next)) {
@@ -267,4 +311,4 @@ for (const problem of problems) console.error(problem);
 for (const file of stale) console.error(`${file}: generated sections are out of date`);
 if (stale.length > 0) console.error('Run `node scripts/docs.mjs --write` to fix.');
 if (problems.length + stale.length > 0) process.exitCode = 1;
-else if (!write) console.log(`ok - generated doc sections are up to date in ${String(Object.keys(sections).length)} files`);
+else if (!write) console.log(`ok - generated doc sections are up to date in ${String(files.size)} files`);
