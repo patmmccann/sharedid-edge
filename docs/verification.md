@@ -194,7 +194,7 @@ The project's rules ([AGENTS.md](../AGENTS.md#changing-behaviour)) and Safari's 
 | `vendor-modules` | Each vendor module's own tests | Unit tests |
 | `e2e-chromium`, `e2e` (Firefox, WebKit) | The [browser tests](#the-browser-tests) against `e2e/server.ts`: the core handler and the `reflect` and `clickid` modules, not an adapter, serving the page and `/_sid/*` from one origin | Simulated: they prove the Prebid.js contract, not a platform |
 | `e2e-chromium`, also | The [sGTM tests](#the-sgtm-tests)' static checks: the container export matches the templates (`npm run sgtm-container -- --check`), and `docker compose config` | Static checks |
-| `e2e-safari` | The four core browser tests in real Safari on a macOS runner, through `safaridriver`, against the same local server | Simulated, in the real browser |
+| `e2e-safari` | The four core browser tests in real Safari on a macOS runner, through `safaridriver`, against the same local server. Hosted macOS runners can take 10 minutes or more to assign, and GitHub cancels a job that waits about 15 minutes; when the job is cancelled with no runner, [`safari-retry.yml`](../.github/workflows/safari-retry.yml) re-runs it, if the run is still the latest for its pull request or branch, up to two more attempts | Simulated, in the real browser |
 | `aws-template`, `azure-template`, `gcp-terraform` | `cfn-lint`, `az bicep build`, `terraform validate` | Static checks |
 | `website` | Builds sharedid.dev; dead links and anchors fail | Docs only |
 

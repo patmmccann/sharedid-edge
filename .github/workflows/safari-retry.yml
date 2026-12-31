@@ -1,0 +1,48 @@
+name: Retry real Safari
+
+# Hosted macOS runners can take 10 minutes or more to assign, and GitHub cancels a job that
+# waits about 15 minutes with "The job was not acquired by Runner of type hosted". When the
+# real-Safari job in CI ends that way, re-run it, up to two more attempts.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: Re-run real Safari when no runner picked it up
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event.workflow_run.run_attempt < 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+      WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+    steps:
+      - name: Re-run if the job never got a runner
+        run: |
+          # The Safari job is the one that ran on macOS. It was never acquired when it was
+          # cancelled with no runner assigned.
+          unacquired=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '[.jobs[] | select((.labels | map(startswith("macos")) | any) and .conclusion == "cancelled" and ((.runner_name // "") == ""))] | length')
+          if [ "$unacquired" = "0" ]; then
+            echo "The Safari job got a runner, or was not cancelled. Nothing to do."
+            exit 0
+          fi
+          # A newer push to the same branch of the same repository cancels older runs, and those
+          # need no retry. The API filters by branch name only, so match the source repository too:
+          # a fork's `main` and this repository's `main` are different branches.
+          latest=$(gh api "repos/$GH_REPO/actions/workflows/$WORKFLOW_ID/runs?branch=$HEAD_BRANCH&per_page=100" \
+            --jq "[.workflow_runs[] | select(.head_repository.full_name == \"$HEAD_REPO\")][0].id")
+          if [ "$latest" != "$RUN_ID" ]; then
+            echo "Run $RUN_ID is superseded by run $latest. Nothing to do."
+            exit 0
+          fi
+          echo "The Safari job was cancelled before a runner picked it up. Re-running it."
+          gh run rerun "$RUN_ID" --failed
