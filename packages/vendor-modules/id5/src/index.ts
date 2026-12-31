@@ -1,6 +1,7 @@
 import { defineModule, type ConsentContext, type EdgeModule, type Eid, type ModuleContext, type ModuleCookie, type ModuleResult } from '@sharedid-edge/core';
 import { gppSignal } from '@sharedid-edge/module-gpp';
 import { routableClientAddress } from '@sharedid-edge/module-ip';
+import { ID5_EID_SOURCE, ID5_MAX_EIDS, id5Eid, id5Eids, OPT_OUT } from '@sharedid-edge/module-vendor-ids';
 
 // Shared with the intentiq module, from the ip module; re-exported under the names this module has always used.
 export { isRoutableIp, routableClientAddress as clientAddress } from '@sharedid-edge/module-ip';
@@ -19,8 +20,8 @@ export const ID5_GVLID = 131;
 export const ID5_HOSTS: readonly string[] = Object.freeze(['id5-sync.com', 'api.id5-sync.com']);
 /** The default endpoint, Prebid.js's `/gs/v2` fetch URL; `{partner}` is replaced with the partner number. */
 export const ID5_DEFAULT_ENDPOINT = 'https://id5-sync.com/gs/v2/{partner}.json';
-/** The EID source of the legacy `universal_uid` answer, as Prebid.js's ID5 module gives it. */
-export const ID5_EID_SOURCE = 'id5-sync.com';
+/** The EID source of the legacy `universal_uid` answer, as Prebid.js's ID5 module gives it (from the `vendor-ids` module). */
+export { ID5_EID_SOURCE };
 /** The `origin` and `v` sent to ID5, naming this integration and its version (ID5 refuses a fetch without a version). */
 export const ID5_ORIGIN = 'sharedid-edge';
 export const ID5_VERSION = '0.1.0';
@@ -38,8 +39,6 @@ export const ID5_DEFAULT_TIMEOUT_MS = 300;
 export const ID5_MAX_COOKIE_VALUE = 3072;
 /** The largest answer from ID5 that's read, in characters. */
 const MAX_REPLY_LENGTH = 65_536;
-const MAX_EIDS = 4;
-const MAX_UIDS = 2;
 /** Purposes 2 to 10: at least one needs consent or legitimate interest for ID5 (core segment), as in vendor mode. */
 const USE_PURPOSES: readonly number[] = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 
@@ -47,9 +46,7 @@ const SETTINGS = new Set(['partner', 'provider', 'endpoint', 'timeoutMs', 'domai
 const DOMAIN = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
 const PRINTABLE = /^[\x20-\x7E]+$/;
-const SOURCE = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,98}[A-Za-z0-9])?$/;
 const SIGNATURE = /^[\x21-\x7E]{1,1024}$/;
-const UID = /^[\x21-\x7E]{1,512}$/;
 
 /** The module's settings, parsed by `id5ModuleConfig`. */
 export interface Id5Settings {
@@ -165,32 +162,6 @@ export type Id5Reply =
   | { readonly kind: 'id'; readonly eids: readonly Eid[]; readonly signature: string | undefined; readonly refreshSeconds: number }
   | { readonly kind: 'optout' };
 
-/** One EID from ID5's `ids`, checked and copied; undefined when it isn't usable. */
-function eidFrom(value: unknown): Eid | undefined {
-  if (!isRecord(value) || typeof value['source'] !== 'string' || !SOURCE.test(value['source']) || !Array.isArray(value['uids'])) return undefined;
-  const uids: Eid['uids'][number][] = [];
-  for (const uid of value['uids'] as readonly unknown[]) {
-    if (uids.length === MAX_UIDS) break;
-    if (!isRecord(uid)) continue;
-    const { id, atype, ext } = uid;
-    if (typeof id !== 'string' || !UID.test(id) || id === '0') continue;
-    if (atype !== undefined && (typeof atype !== 'number' || !Number.isInteger(atype) || atype < 1 || atype > 3)) continue;
-    const extCopy = ext === undefined ? undefined : smallObject(ext);
-    if (ext !== undefined && extCopy === undefined) continue;
-    uids.push({ id, atype: atype ?? 1, ...(extCopy === undefined ? {} : { ext: extCopy }) });
-  }
-  return uids.length === 0 ? undefined : { source: value['source'].toLowerCase(), uids };
-}
-
-/** A copy of a plain JSON object of at most 512 characters, or undefined. */
-function smallObject(value: unknown): Readonly<Record<string, unknown>> | undefined {
-  if (!isRecord(value)) return undefined;
-  const text = JSON.stringify(value);
-  if (text.length > 512) return undefined;
-  const copy: unknown = JSON.parse(text);
-  return isRecord(copy) ? copy : undefined;
-}
-
 /**
  * An answer from ID5 (the parsed JSON of a fetch reply, or of a cookie holding one), or undefined when it has nothing
  * usable. `universal_uid` `"0"` or `privacy.id5_consent: false` is ID5's opt-out. Complete EIDs come from `ids` (at
@@ -199,26 +170,9 @@ function smallObject(value: unknown): Readonly<Record<string, unknown>> | undefi
  * refresh, to no less than 15 minutes; it never lengthens it past 8 hours.
  */
 export function parseId5Reply(value: unknown): Id5Reply | undefined {
-  if (!isRecord(value)) return undefined;
-  const universal = value['universal_uid'];
-  const privacy = value['privacy'];
-  if (universal === '0' || (isRecord(privacy) && privacy['id5_consent'] === false)) return { kind: 'optout' };
-  const eids: Eid[] = [];
-  const ids = value['ids'];
-  if (isRecord(ids)) {
-    for (const entry of Object.values(ids)) {
-      if (eids.length === MAX_EIDS) break;
-      const eid = isRecord(entry) ? eidFrom(entry['eid']) : undefined;
-      if (eid !== undefined) eids.push(eid);
-    }
-  }
-  if (eids.length === 0 && typeof universal === 'string' && UID.test(universal)) {
-    const ext = value['ext'];
-    const linkType = isRecord(ext) ? ext['linkType'] : undefined;
-    const link = typeof linkType === 'number' && Number.isInteger(linkType) && linkType >= 0 && linkType < 100 ? { ext: { linkType } } : {};
-    eids.push({ source: ID5_EID_SOURCE, uids: [{ id: universal, atype: 1, ...link }] });
-  }
-  if (eids.length === 0) return undefined;
+  const eids = id5Eids(value);
+  if (eids === OPT_OUT) return { kind: 'optout' };
+  if (eids === undefined || !isRecord(value)) return undefined;
   const signature = typeof value['signature'] === 'string' && SIGNATURE.test(value['signature']) ? value['signature'] : undefined;
   const cache = value['cache_control'];
   const maxAge = isRecord(cache) ? cache['max_age_sec'] : undefined;
@@ -306,7 +260,7 @@ export function readCache(value: string, now: number): Id5Cache | undefined {
   if (typeof t !== 'number' || typeof r !== 'number' || !Number.isInteger(t) || !Number.isInteger(r) || t > now + 60 || now - t >= ID5_MAX_AGE_SECONDS) return undefined;
   if (o === 1) return { t, r, o: 1 };
   if (s !== undefined && (typeof s !== 'string' || !SIGNATURE.test(s))) return undefined;
-  const eids = Array.isArray(e) ? (e as readonly unknown[]).slice(0, MAX_EIDS).map(eidFrom).filter(eid => eid !== undefined) : [];
+  const eids = Array.isArray(e) ? (e as readonly unknown[]).slice(0, ID5_MAX_EIDS).map(id5Eid).filter(eid => eid !== undefined) : [];
   return { t, r, ...(eids.length === 0 ? {} : { e: eids }), ...(s === undefined ? {} : { s }) };
 }
 

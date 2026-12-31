@@ -1,0 +1,48 @@
+{
+  "name": "@sharedid-edge/module-vendor-ids",
+  "version": "0.1.0",
+  "description": "SharedID Edge module (opt-in): IDs that ad tech vendors already keep in first-party cookies (Criteo, Unified ID, ID5, UID2) as OpenRTB EIDs, each only when its vendor's consent allows it",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "attw": "attw --pack . --profile esm-only --quiet || attw --pack . --profile esm-only"
+  },
+  "dependencies": {
+    "@sharedid-edge/core": "0.1.0",
+    "@sharedid-edge/module-gpp": "0.1.0",
+    "@sharedid-edge/module-reflect": "0.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patmmccann/sharedid-edge.git",
+    "directory": "packages/modules/vendor-ids"
+  },
+  "sharedidEdge": {
+    "kind": "module",
+    "name": "vendor-ids",
+    "title": "existing first-party vendor IDs as EIDs",
+    "summary": "`eids`: the Criteo, Unified ID (TDID), ID5 and UID2 IDs already in the visitor's first-party cookies, each with its vendor's EID `source` and `atype`, only when that vendor's consent allows it and the cookie isn't the vendor's opt-out",
+    "export": "vendorIdsModule",
+    "optIn": true,
+    "settings": "an object keyed by vendor (`criteo`, `unifiedid`, `id5`, `uid2`), each `{}` or `{ \"cookies\": [...] }`",
+    "routes": [
+      "v1"
+    ]
+  }
+}
